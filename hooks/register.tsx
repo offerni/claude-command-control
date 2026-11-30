@@ -976,6 +976,7 @@ type Snapshot = {
 }
 
 let ccSessionId: string | undefined
+let isPopOutProposed = false
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -1286,6 +1287,10 @@ async function poll($: EngineInterface, force = false, isClaim = false) {
     await update($, note, () => `Refresh failed: ${messageOf(error)}`)
   } finally {
     isPolling = false
+    if (isPopOutProposed && ccSessionId) {
+      isPopOutProposed = false
+      void popOut($)
+    }
   }
 }
 
@@ -1758,20 +1763,23 @@ const newFixSession = ($: EngineInterface, pr: Pr, request: string) =>
     },
   )
 
+async function openCcWindow($: EngineInterface, id: string) {
+  try {
+    await runAction($, 'ccd_window', 'open_session_in', { session_id: id, target: 'window' })
+
+    return 'Command Control is open in its own window'
+  } catch (error) {
+    if (SESSION_URL.test(`${SESSION_LINK}${id}`)) await $.process.run(['open', `${SESSION_LINK}${id}`])
+
+    return `Opened the Command Control session, but not in a window of its own (${messageOf(error)}). Right-click it in the sidebar, then Open in → New window.`
+  }
+}
+
 const popOut = ($: EngineInterface) =>
   act($, 'popout', 'Opening Command Control in its own window', async () => {
-    if (ccSessionId) {
-      try {
-        await runAction($, 'ccd_window', 'open_session_in', { session_id: ccSessionId, target: 'window' })
-
-        return 'Command Control is open in its own window'
-      } catch (error) {
-        if (SESSION_URL.test(`${SESSION_LINK}${ccSessionId}`)) await $.process.run(['open', `${SESSION_LINK}${ccSessionId}`])
-
-        return `Opened the Command Control session, but not in a window of its own (${messageOf(error)}). Right-click it in the sidebar, then Open in → New window.`
-      }
-    }
-    const { isProposed } = await startSession(
+    if (ccSessionId) return openCcWindow($, ccSessionId)
+    if (isPopOutProposed) return `Command Control opens in its own window once it starts: ${CARD}`
+    const { id, isProposed } = await startSession(
       $,
       'Command Control',
       'Reply with the single word Ready. Do not use any tools and do nothing else.',
@@ -1779,8 +1787,15 @@ const popOut = ($: EngineInterface) =>
       { model: 'claude-haiku-5-5', use_worktree: false },
     )
 
+    if (id) {
+      ccSessionId = id
+
+      return openCcWindow($, id)
+    }
+    isPopOutProposed = isProposed
+
     return isProposed
-      ? `Proposed the Command Control session: ${CARD}, then press Pop out ↗ again`
+      ? `Proposed the Command Control session: ${CARD}; it opens in its own window once it starts`
       : 'Started the Command Control session; press Pop out ↗ again to open it in its own window'
   })
 
