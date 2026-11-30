@@ -2015,7 +2015,7 @@ test('cc keeps a session that still holds an open PR out of Clean up and shows t
   await ui.unmount()
 })
 
-test('Pop out starts a dedicated Command Control session once, then opens it in its own window', async ($, on) => {
+test('Pop out starts a dedicated Command Control session and opens it in its own window', async ($, on) => {
   const w = engine(on)
   await $.command.run(CC)
   const terminal = await $.ui.mount({ ...PANE3, surface: 'terminal' })
@@ -2025,11 +2025,31 @@ test('Pop out starts a dedicated Command Control session once, then opens it in 
 
   await ui.press({ key: 'popout' })
   expect(w.started).toEqual([{ title: 'Command Control', prompt: 'Reply with the single word Ready. Do not use any tools and do nothing else.' }])
+  expect(w.popped).toEqual(['local_new:window'])
 
   w.sessions.push({ sessionId: 'local_cc', title: 'Command Control', isRunning: false, lastActivityAt: '2026-11-10T23:44:00Z', startedBy: 'local_hub' })
   await ui.press({ key: 'refresh' })
   expect(await ui.find({ type: 'Text', text: /^Command Control/ })).toBeUndefined()
   await ui.press({ key: 'popout' })
+  expect(w.started).toHaveLength(1)
+  expect(w.popped).toEqual(['local_new:window', 'local_cc:window'])
+  await ui.unmount()
+})
+
+test('when the app only proposes it, Pop out opens the Command Control session in its own window once it starts, with one card', async ($, on) => {
+  const w = engine(on)
+  w.isProposeOnly = true
+  await $.command.run(CC)
+  const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
+
+  await ui.press({ key: 'popout' })
+  await ui.press({ key: 'popout' })
+  expect(w.proposed).toEqual(['Command Control'])
+  expect(w.popped).toEqual([])
+
+  w.sessions.push({ sessionId: 'local_cc', title: 'Command Control', isRunning: false, lastActivityAt: '2026-11-10T23:44:00Z', startedBy: 'local_hub' })
+  await ui.press({ key: 'refresh' })
+  await w.clock?.settle()
   expect(w.popped).toEqual(['local_cc:window'])
   await ui.unmount()
 })
