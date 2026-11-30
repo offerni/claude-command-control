@@ -976,7 +976,7 @@ type Snapshot = {
 }
 
 let ccSessionId: string | undefined
-let isPopOutProposed = false
+let popOutProposedAt: number | undefined
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -1287,8 +1287,8 @@ async function poll($: EngineInterface, force = false, isClaim = false) {
     await update($, note, () => `Refresh failed: ${messageOf(error)}`)
   } finally {
     isPolling = false
-    if (isPopOutProposed && ccSessionId) {
-      isPopOutProposed = false
+    if (popOutProposedAt !== undefined && ccSessionId) {
+      popOutProposedAt = undefined
       void popOut($)
     }
   }
@@ -1775,15 +1775,20 @@ async function openCcWindow($: EngineInterface, id: string) {
   }
 }
 
+const POP_OUT_CARD_MS = 60_000
+const POP_OUT_CARD = 'Press Start on the Command Control card in the chat to open it in its own window. Do it here opens nothing'
+const DO_IT_HERE = /^Do this task here: “Command Control”$/
+
 const popOut = ($: EngineInterface) =>
   act($, 'popout', 'Opening Command Control in its own window', async () => {
     if (ccSessionId) return openCcWindow($, ccSessionId)
-    if (isPopOutProposed) return `Command Control opens in its own window once it starts: ${CARD}`
+    const now = await $.clock.now()
+    if (popOutProposedAt !== undefined && now - popOutProposedAt < POP_OUT_CARD_MS) return POP_OUT_CARD
     const { id, isProposed } = await startSession(
       $,
       'Command Control',
       'Reply with the single word Ready. Do not use any tools and do nothing else.',
-      'This session only hosts the Command Control pane of the session-board mod, which opens by itself in a session with this title and reads the data another session fetches. There is no task here.',
+      'Start this card to open Command Control in its own window; Do it here opens nothing. This session only hosts the Command Control pane of the session-board mod, which opens by itself in a session with this title and reads the data another session fetches. There is no task here.',
       { model: 'claude-haiku-5-5', use_worktree: false },
     )
 
@@ -1792,10 +1797,10 @@ const popOut = ($: EngineInterface) =>
 
       return openCcWindow($, id)
     }
-    isPopOutProposed = isProposed
+    popOutProposedAt = isProposed ? now : undefined
 
     return isProposed
-      ? `Proposed the Command Control session: ${CARD}; it opens in its own window once it starts`
+      ? POP_OUT_CARD
       : 'Started the Command Control session; press Pop out ↗ again to open it in its own window'
   })
 
@@ -2068,6 +2073,13 @@ export const register: Register = on => {
     await openBoard($, PANE3)
 
     return { text: mode === 'demo' ? 'Command Control opened with demo data.' : 'Command Control opened.' }
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    if (popOutProposedAt === undefined || !DO_IT_HERE.test(e.text)) return next(e)
+    popOutProposedAt = undefined
+
+    return { drop: 'Command Control opens in its own window only from a session of its own. Press Pop out ↗ again, then Start on its card' }
   })
 
   on('ui.close', { id: PANE3 }, async ($, e, next) => {

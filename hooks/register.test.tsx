@@ -2043,9 +2043,20 @@ test('when the app only proposes it, Pop out opens the Command Control session i
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   await ui.press({ key: 'popout' })
+  expect(await ui.find({ type: 'Text', text: /^Press Start on the Command Control card in the chat to open it in its own window\. Do it here opens nothing$/ })).toBeDefined()
   await ui.press({ key: 'popout' })
   expect(w.proposed).toEqual(['Command Control'])
   expect(w.popped).toEqual([])
+
+  const doneHere = await $.prompt.submit({ text: 'Do this task here: “Command Control”', wait: false, origin: { kind: 'sdk' } })
+  expect(doneHere.drop).toBe('Command Control opens in its own window only from a session of its own. Press Pop out ↗ again, then Start on its card')
+  expect(w.asked).toEqual([])
+  await ui.press({ key: 'popout' })
+  expect(w.proposed).toEqual(['Command Control', 'Command Control'])
+
+  await w.clock?.advance(60_000)
+  await ui.press({ key: 'popout' })
+  expect(w.proposed).toEqual(['Command Control', 'Command Control', 'Command Control'])
 
   w.sessions.push({ sessionId: 'local_cc', title: 'Command Control', isRunning: false, lastActivityAt: '2026-11-10T23:44:00Z', startedBy: 'local_hub' })
   await ui.press({ key: 'refresh' })
