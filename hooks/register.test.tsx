@@ -2065,6 +2065,36 @@ test('when the app only proposes it, Pop out opens the Command Control session i
   await ui.unmount()
 })
 
+test('cc shows what broke and a Reset view button instead of a blank pane, and Reset view fetches and draws the board again', async ($, on) => {
+  const w = world()
+  w.stored.fetcher = { id: 'local_other', at: Date.parse('2026-11-10T23:44:50Z') }
+  w.stored.snapshot = {
+    at: Date.parse('2026-11-10T23:44:50Z'),
+    rows: 'from an older board',
+    prs: [],
+    releases: [],
+    jira: {},
+    usage: null,
+    reviews: [],
+    meetings: [],
+    holders: {},
+    sources: {},
+  }
+  engine(on, w)
+  await $.command.run(CC)
+  await w.clock?.settle()
+  const ui = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 154 }, surface: 'desktop' })
+
+  expect((await ui.find({ type: 'Text', text: /^Command Control could not draw this view: / }))?.text).toBe(
+    "Command Control could not draw this view: list.map is not a function. (In 'list.map((row) => [row.id, ticketOf(row, tagged, open)])', 'list.map' is undefined)",
+  )
+  await ui.press({ key: 'reset-view' })
+  await w.clock?.settle()
+  expect(await ui.find({ key: 'reset-view' })).toBeUndefined()
+  expect((await ui.find({ key: 'work:ABC-210:open' }))?.text).toBe('ABC-210')
+  await ui.unmount()
+})
+
 test('cc keeps the list in a narrow pane and shows lanes or cards in a wide one, each view by its own width', async ($, on) => {
   const w = engine(on)
   await $.command.run(CC)
