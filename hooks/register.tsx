@@ -38,8 +38,8 @@ const NOTE_ERROR = /failed|not a ticket|couldn't|refused/i
 const CONFIG_KEYS = ['tickets', 'github', 'search', 'calendar', 'commands', 'repoNote', 'hide']
 const STAGES = ['Build', 'PR', 'Review', 'Merge', 'Release', 'Done']
 const STANDUP = /stand-?up|daily|scrum/i
-const DUSK = { attn: '#dfa98f', fail: '#d495a8', accent: '#a99bdc', ok: '#94c2a6', ship: '#d6c07e', info: '#94b4d8' }
-const DUSK_OF: Record<string, string> = { error: DUSK.fail, warning: DUSK.attn, success: DUSK.ok, merged: DUSK.ship, suggestion: DUSK.attn }
+const DUSK = { attn: '#dfa98f', fail: '#d495a8', accent: '#a99bdc', ok: '#94c2a6', ship: '#d6c07e', info: '#94b4d8', tint: '#a99bdc0f' }
+const DUSK_OF: Partial<Record<Color, string>> = { error: DUSK.fail, warning: DUSK.attn, success: DUSK.ok, merged: DUSK.ship, suggestion: DUSK.attn }
 const TITLE_KEY = /^[A-Z][A-Z0-9]+-\d+:?\s*/
 const SESSIONS = 'ccd_session_mgmt'
 const GH = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
@@ -1321,7 +1321,11 @@ async function closeBoard($: EngineInterface, id: string) {
   timer = undefined
 }
 
-async function openCommandControl($: EngineInterface, args: string, layout: 'classic' | 'v2') {
+function shortAge(text: string | undefined) {
+  return (text ?? '').replace(' ago', '')
+}
+
+async function openCommandControl($: EngineInterface, args: string, layout: 'classic' | 'calm') {
   const mode = args.trim().toLowerCase()
   if (mode === 'demo' || mode === 'live') {
     await update($, isDemo, () => mode === 'demo')
@@ -1342,7 +1346,7 @@ async function openCommandControl($: EngineInterface, args: string, layout: 'cla
 
   const opened = mode === 'demo' ? 'Command Control opened with demo data.' : 'Command Control opened.'
 
-  return layout === 'v2' ? `${opened} This is the new layout; /cc switches back.` : opened
+  return layout === 'calm' ? `${opened} This is the new layout; /cc switches back.` : opened
 }
 
 async function showServices($: EngineInterface) {
@@ -2073,7 +2077,7 @@ export const register: Register = on => {
     const storedView = await $.store.get('flightView')
     if (storedView === 'lanes' || storedView === 'cards') await update($, flightView, () => storedView)
     const storedLayout = await $.store.get('ccLayout')
-    if (storedLayout === 'classic' || storedLayout === 'v2') await update($, ccLayout, () => storedLayout)
+    if (storedLayout === 'classic' || storedLayout === 'calm') await update($, ccLayout, () => storedLayout)
     const storedOwners = await $.store.get('owners')
     if (storedOwners && typeof storedOwners === 'object') await update($, owners, () => storedOwners as Record<string, Owner>)
     const storedSeen = await $.store.get('seen')
@@ -2115,7 +2119,7 @@ export const register: Register = on => {
 
   on('command.run', { command: COMMAND3 }, async ($, e) => ({ text: await openCommandControl($, e.args, 'classic') }))
 
-  on('command.run', { command: COMMAND4 }, async ($, e) => ({ text: await openCommandControl($, e.args, 'v2') }))
+  on('command.run', { command: COMMAND4 }, async ($, e) => ({ text: await openCommandControl($, e.args, 'calm') }))
 
   on('prompt.submit', async ($, e, next) => {
     if (popOutProposedAt === undefined || !DO_IT_HERE.test(e.text)) return next(e)
@@ -2223,6 +2227,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   const viewId = e.requestId === PANE3 && e.props.bodyColumns >= WIDE_COLUMNS ? 'wide' : 'side'
   const viewPrefix = viewId === 'wide' ? 'wide:' : ''
   const focused = e.requestId === PANE3 ? ((await read($, focusByView))[viewId] ?? null) : null
+  const isCalm = e.requestId === PANE3 && (await read($, ccLayout)) === 'calm'
   const holding = new Set(Object.values(held).flat().map(owner => owner.id))
 
   const ticketFor = new Map(list.map(row => [row.id, ticketOf(row, tagged, open)]))
@@ -2563,7 +2568,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
             </Box>
           </Box>
         ),
-        ideas[row.id] !== undefined && (e.requestId !== PANE3 || focused !== null) && titleIdea(row, ideas[row.id] ?? ''),
+        ideas[row.id] !== undefined && (e.requestId !== PANE3 || (focused !== null && !isCalm)) && titleIdea(row, ideas[row.id] ?? ''),
     ]
   }
 
@@ -2960,7 +2965,6 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     const marks = await read($, handled)
     const known = await read($, owners)
     const picks = await read($, choices)
-    const isV2 = (await read($, ccLayout)) === 'v2'
 
     const markStatus = (key: string, mark: Handled | undefined) =>
       mark?.isProposed ? (
@@ -3623,7 +3627,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         </Button>
       )
 
-    if (focused !== null && !isV2) {
+    if (focused !== null && !isCalm) {
       const work = works.find(item => item.key === focused)
       const issue = work?.issue ?? issues[focused]
       const unreleased = queue.filter(release =>
@@ -3880,7 +3884,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     const section = (key: string, title: string, children: RenderChildren, action?: RenderChildren) => (
       <Box key={key} flexDirection="column" gap="xs">
         <Box gap="sm" alignItems="center" justifyContent="space-between">
-          {isV2 ? <Text color="subtle" size="caption" weight="semibold">{title.toUpperCase()}</Text> : <Text weight="bold">{title}</Text>}
+          {isCalm ? <Text color="subtle" size="caption" weight="semibold">{title.toUpperCase()}</Text> : <Text weight="bold">{title}</Text>}
           {action}
         </Box>
         {children}
@@ -4060,74 +4064,99 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       ),
     ]
 
-    if (isV2) {
-      const leftCells = 44
-      const panelCells = 46
-      const boardCells = usable - leftCells - panelCells - 6
-      const isBoardBeside = boardCells >= 64
+    if (isCalm) {
+      const leftCells = 46
+      const rightCells = usable - leftCells - 3
       const rowCells = (isWide ? leftCells : columns) - 12
-      const menuKey = `${viewPrefix}v2:menu`
-      const isMenuOpen = opened.includes(menuKey)
-      const isHoverable = e.surface === 'desktop'
-      const shortAge = (text: string | undefined) => (text ?? '').replace(' ago', '')
+      const isDesktop = e.surface === 'desktop'
 
-      const needList = [
+      const mainAsks = [
         ...sessionAsks,
         ...prAsks.filter(ask => ask.color !== 'success'),
         ...reviewAsks,
         ...prAsks.filter(ask => ask.color === 'success'),
-        ...releaseAsks,
       ]
+      const releaseGroup: Ask | undefined =
+        releaseAsks.length === 0
+          ? undefined
+          : {
+              key: 'releases',
+              icon: '↑',
+              color: 'merged',
+              title: `${releaseAsks.length} service${releaseAsks.length === 1 ? '' : 's'} ready to release`,
+              status: releaseAsks.map(ask => ask.title).join(', '),
+              action: null,
+            }
+      const needItems = releaseGroup ? [...mainAsks, releaseGroup] : mainAsks
       const replying = sessionAsks.find(ask => ask.row && editing?.kind === 'message' && editing.id === `${viewPrefix}${ask.row.id}`)
-      const picked = replying?.key ?? focused ?? needList[0]?.key ?? works[0]?.key ?? null
+      const picked = replying?.key ?? focused
 
-      const toneOf = (ask: Ask) =>
-        ask.row
-          ? DUSK.attn
-          : ask.key.startsWith('ask:')
-            ? DUSK.accent
-            : ask.key.startsWith('now:release:')
-              ? DUSK.ship
-              : (DUSK_OF[ask.color] ?? 'inactive')
-      const linesOf = (ask: Ask): [string, string] => {
-        if (ask.row) return [ask.row.title.replace(TITLE_KEY, ''), [ticketFor.get(ask.row.id), ask.status].filter(Boolean).join(' · ')]
-        if (ask.key.startsWith('ask:')) return [ask.status, `${ask.title} · ${ask.age ?? ''}`]
-        if (ask.key.startsWith('now:release:')) return [`${ask.title} ready to release`, ask.status]
+      const askLook = (ask: Ask): { tone: string; title: string; sub: string } => {
+        if (ask.row) {
+          return {
+            tone: DUSK.attn,
+            title: ask.row.title.replace(TITLE_KEY, ''),
+            sub: [ticketFor.get(ask.row.id), ask.status].filter(Boolean).join(' · '),
+          }
+        }
+        if (ask.key.startsWith('ask:')) return { tone: DUSK.accent, title: ask.status, sub: `${ask.title} · ${ask.age ?? ''}` }
+        if (ask.key === 'releases') return { tone: DUSK.ship, title: ask.title, sub: ask.status }
 
-        return [`${ask.status.charAt(0).toUpperCase()}${ask.status.slice(1)}`, ask.title]
+        return { tone: DUSK_OF[ask.color] ?? 'inactive', title: `${ask.status.charAt(0).toUpperCase()}${ask.status.slice(1)}`, sub: ask.title }
       }
-      const workTone = (work: Work) =>
-        work.rows.some(rowNeeds) ? DUSK.attn : work.rows.some(rowWorking) ? DUSK.info : work.stage >= 5 ? DUSK.ok : 'inactive'
-      const workNote = (work: Work) =>
-        work.rows.some(rowNeeds)
-          ? 'needs you'
-          : work.rows.some(rowWorking)
-            ? 'working'
-            : work.stage >= 6
-              ? `${work.rows.length} session${work.rows.length === 1 ? '' : 's'} to archive`
-              : work.stage >= 5
-                ? 'close the ticket'
-                : work.rows.length === 0
-                  ? 'no session'
-                  : 'idle'
+      const workLook = (work: Work): { tone: string; note: string } => {
+        if (work.rows.some(rowNeeds)) return { tone: DUSK.attn, note: 'needs you' }
+        if (work.rows.some(rowWorking)) return { tone: DUSK.info, note: 'working' }
+        if (work.stage >= 6) return { tone: DUSK.ok, note: `${work.rows.length} session${work.rows.length === 1 ? '' : 's'} to archive` }
+        if (work.stage >= 5) return { tone: DUSK.ok, note: 'close the ticket' }
+
+        return { tone: 'inactive', note: work.rows.length === 0 ? 'no session' : 'idle' }
+      }
       const workTitle = (work: Work) => work.issue?.summary ?? work.key
 
-      const head = (key: string, title: string, count: number) => (
-        <Box key={key} gap="sm" alignItems="center">
-          <Text color="subtle" size="caption" weight="semibold">{title.toUpperCase()}</Text>
-          <Text dimColor size="caption">{String(count)}</Text>
-        </Box>
-      )
+      const fold = (
+        key: string,
+        title: string,
+        count: number | string,
+        isOpenByDefault: boolean,
+        body: () => RenderChildren,
+        action?: RenderChildren,
+      ) => {
+        const stateKey = `${viewPrefix}${key}`
+        const isOpen = isOpenByDefault ? !shut.includes(stateKey) : opened.includes(stateKey)
 
-      const stageBar = (key: string, stage: number) => {
+        return (
+          <Box key={key} flexDirection="column" gap="xs">
+            <Box key={`${key}:head`} gap="sm" alignItems="center">
+              <Button
+                key={`${key}:fold`}
+                plain
+                onPress={() =>
+                  isOpenByDefault
+                    ? update($, collapsed, current => toggleIn(current, stateKey))
+                    : update($, expanded, current => toggleIn(current, stateKey))
+                }
+              >
+                <Text color="subtle" size="caption" weight="semibold">{`${isOpen ? '▾' : '▸'} ${title.toUpperCase()}`}</Text>
+                <Text dimColor size="caption">{`  ${count}`}</Text>
+              </Button>
+              <Box flexGrow={1} />
+              {isOpen && action}
+            </Box>
+            {isOpen && body()}
+          </Box>
+        )
+      }
+
+      const stageDots = (key: string, stage: number) => {
         const lane = shownLanes.findIndex(([, stages]) => stages.includes(stage))
         const filled = stage >= 5 || lane < 0 ? shownLanes.length : lane + 1
         const name = stage >= 5 ? 'Done' : (shownLanes[lane]?.[0] ?? STAGES[stage] ?? '')
 
         return (
           <Box key={`v2:stage:${key}`} alignItems="center" flexShrink={0}>
-            <Text color={DUSK.accent}>{'━'.repeat(filled)}</Text>
-            {filled < shownLanes.length && <Text color="inactive">{'━'.repeat(shownLanes.length - filled)}</Text>}
+            <Text color={DUSK.accent} size="caption">{'●'.repeat(filled)}</Text>
+            {filled < shownLanes.length && <Text color="inactive" size="caption">{'●'.repeat(shownLanes.length - filled)}</Text>}
             <Text color="subtle" size="caption">{` ${name}`}</Text>
           </Box>
         )
@@ -4135,17 +4164,29 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
       const askDetail = (ask: Ask) => (
         <Box key={`v2:need:${ask.key}:detail`} flexDirection="column" gap="xs" marginLeft={isWide ? 0 : 2}>
-          {ask.row && facts(ask.row, `v2:${ask.key}:facts`)}
-          {ask.extra}
-          <Box gap="xs" flexWrap="wrap" alignItems="center">{ask.action}</Box>
-          {ask.row && editing?.kind === 'message' && editing.id === `${viewPrefix}${ask.row.id}` && controls(ask.row)[2]}
-          {ask.href && (
-            <Box key={`v2:need:${ask.key}:link`}>
-              <Link href={ask.href}>
-                <Text color="subtle" size="footnote" underline>Open on GitHub ↗</Text>
-              </Link>
-            </Box>
-          )}
+          {ask.key === 'releases'
+            ? releaseAsks.map(release => (
+                <Box key={`v2:release:${release.key}`} gap="sm" alignItems="center">
+                  <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                    <Text>{release.title}</Text>
+                    <Text color="subtle" size="footnote">{`  ${release.status}`}</Text>
+                  </Box>
+                  {release.action}
+                </Box>
+              ))
+            : [
+                ask.row && facts(ask.row, `v2:${ask.key}:facts`),
+                ask.extra,
+                <Box key={`v2:need:${ask.key}:actions`} gap="xs" flexWrap="wrap" alignItems="center">{ask.action}</Box>,
+                ask.row && replying?.key === ask.key && controls(ask.row)[2],
+                ask.href && (
+                  <Box key={`v2:need:${ask.key}:link`}>
+                    <Link href={ask.href}>
+                      <Text color="subtle" size="footnote" underline>Open on GitHub ↗</Text>
+                    </Link>
+                  </Box>
+                ),
+              ]}
         </Box>
       )
 
@@ -4153,29 +4194,32 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         const rowKey = `v2:need:${ask.key}`
         const openKey = `${viewPrefix}${rowKey}`
         const isOpen = isWide ? picked === ask.key : opened.includes(openKey) || replying?.key === ask.key
-        const [title, sub] = linesOf(ask)
+        const { tone, title, sub } = askLook(ask)
 
         return (
           <Box key={rowKey} flexDirection="column" gap="xs">
             <Box gap="sm" alignItems="flex-start">
-              <Text color={toneOf(ask)}>●</Text>
+              <Text color={tone}>●</Text>
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                 <Button
                   key={`${rowKey}:open`}
                   plain
-                  onPress={() => (isWide ? setFocus(ask.key) : update($, expanded, current => toggleIn(current, openKey)))}
+                  onPress={() =>
+                    isWide ? setFocus(picked === ask.key ? null : ask.key) : update($, expanded, current => toggleIn(current, openKey))
+                  }
                 >
                   <Text weight={isOpen ? 'semibold' : 'medium'}>{fitCells(title, rowCells)}</Text>
                 </Button>
                 {sub !== '' && <Text color="subtle" size="footnote" wrap="truncate-end">{sub}</Text>}
               </Box>
               {ask.age && !ask.isStacked && <Text dimColor size="caption">{shortAge(ask.age)}</Text>}
-              {!isOpen && (
-                <Box gap="xs" flexShrink={0} display={isHoverable ? 'none' : undefined} hover={isHoverable ? { display: 'flex' } : undefined}>
+              {!isOpen && ask.action && (
+                <Box gap="xs" flexShrink={0} display={isDesktop ? 'none' : undefined} hover={isDesktop ? { display: 'flex' } : undefined}>
                   {ask.action}
                 </Box>
               )}
             </Box>
+            {!isOpen && ask.extra}
             {isOpen && !isWide && askDetail(ask)}
           </Box>
         )
@@ -4193,19 +4237,19 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               </Link>
             </Box>
             <Box flexShrink={1} minWidth={0}>
-              <Text color="subtle" size="footnote" wrap="truncate-end">{text}</Text>
+              <Text color="subtle" size="footnote" wrap="truncate-end">{`${text} · ${pr.title.replace(TITLE_KEY, '')}`}</Text>
             </Box>
           </Box>
         )
       }
 
-      const sessionItem = (row: Row) => {
+      const sessionRow = (row: Row) => {
         const openKey = `${viewPrefix}v2:session:${row.id}`
         const isShown = opened.includes(openKey)
         const state = stateOf(row)
         const advice = advised.get(row.id)
         const ticket = ticketFor.get(row.id)
-        const color =
+        const tone =
           state === 'working' ? DUSK.info : state === 'needs' ? DUSK.attn : advice?.level === 'should' ? DUSK.ship : 'inactive'
         const gist =
           state === 'close' && advice
@@ -4215,10 +4259,10 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         return (
           <Box key={`v2:session:${row.id}`} flexDirection="column" gap="xs">
             <Box gap="sm" alignItems="flex-start">
-              <Text color={color}>●</Text>
+              <Text color={tone}>●</Text>
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                 <Button key={`v2:session:${row.id}:open`} plain onPress={() => update($, expanded, current => toggleIn(current, openKey))}>
-                  <Text weight="medium">{fitCells(row.title, (isWide ? panelCells : columns) - 14)}</Text>
+                  <Text weight="medium">{fitCells(row.title, (isWide ? rightCells : columns) - 14)}</Text>
                 </Button>
                 {gist !== '' && <Text color="subtle" size="footnote" wrap="truncate-end">{gist}</Text>}
               </Box>
@@ -4245,7 +4289,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
         return (
           <Box key={`v2:detail:${work.key}`} flexDirection="column" gap="sm" marginLeft={isWide ? 0 : 2}>
-            {work.rows.length === 0 ? <Text dimColor size="footnote">No session yet.</Text> : work.rows.map(sessionItem)}
+            {work.rows.length === 0 ? <Text dimColor size="footnote">No session yet.</Text> : work.rows.map(sessionRow)}
             {work.prs.map(pr => prLine(work.key, pr))}
             {unreleased.map(release => (
               <Button
@@ -4277,39 +4321,41 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       const flightRow = (work: Work) => {
         const rowKey = `v2:flight:${work.key}`
         const openKey = `${viewPrefix}${rowKey}`
-        const isOpen = opened.includes(openKey)
+        const isOpen = opened.includes(openKey) || focused === work.key
+        const { tone, note } = workLook(work)
 
         return (
           <Box key={rowKey} flexDirection="column" gap="xs">
             <Box gap="sm" alignItems="flex-start">
-              <Text color={workTone(work)}>●</Text>
+              <Text color={tone}>●</Text>
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-                <Button key={`${rowKey}:open`} plain onPress={() => update($, expanded, current => toggleIn(current, openKey))}>
+                <Button
+                  key={`${rowKey}:open`}
+                  plain
+                  onPress={() => (focused === work.key ? setFocus(null) : update($, expanded, current => toggleIn(current, openKey)))}
+                >
                   <Text weight={isOpen ? 'semibold' : 'medium'}>{fitCells(workTitle(work), columns - 26)}</Text>
                 </Button>
-                <Text color="subtle" size="footnote" wrap="truncate-end">{`${work.key} · ${workNote(work)}`}</Text>
+                <Text color="subtle" size="footnote" wrap="truncate-end">{`${work.key} · ${note}`}</Text>
               </Box>
-              {stageBar(work.key, work.stage)}
+              {stageDots(work.key, work.stage)}
             </Box>
             {isOpen && workDetail(work)}
           </Box>
         )
       }
 
-      const laneItems: [string, Work[]][] = [
+      const lanesWithWork = [
         ...shownLanes.map(([name, stages]): [string, Work[]] => [name, liveWorks.filter(work => stages.includes(work.stage))]),
-        ['Done', doneWorks],
-      ]
-      const emptyLanes = laneItems.filter(([, items]) => items.length === 0).length
-      const laneCells = Math.floor(
-        ((isBoardBeside ? boardCells : usable) - (laneItems.length - 1) * 2 - emptyLanes * 8) / Math.max(1, laneItems.length - emptyLanes),
-      )
+        ['Done', doneWorks] as [string, Work[]],
+      ].filter(([, items]) => items.length > 0)
+      const laneCells = Math.floor((rightCells - (lanesWithWork.length - 1) * 2) / Math.max(1, lanesWithWork.length))
 
-      const card = (work: Work) => {
+      const ticketCard = (work: Work) => {
         const isPicked = picked === work.key
-        const latest = Math.max(0, ...work.rows.map(row => Date.parse(row.lastActivityAt)))
-        const pulls = work.prs.filter(pr => pr.state !== 'CLOSED')
-        const lead = pulls[0]
+        const lastActivityMs = Math.max(0, ...work.rows.map(row => Date.parse(row.lastActivityAt)))
+        const openPulls = work.prs.filter(pr => pr.state !== 'CLOSED')
+        const firstPull = openPulls[0]
 
         return (
           <Box
@@ -4319,167 +4365,178 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
             borderColor={isPicked ? DUSK.accent : 'subtle'}
             borderDimColor={!isPicked}
             paddingX={1}
-            height={7}
+            height={6}
           >
             <Box gap="sm" alignItems="center">
-              <Text color={workTone(work)}>●</Text>
+              <Text color={workLook(work).tone}>●</Text>
               <Text color="subtle" size="footnote">{work.key}</Text>
               <Box flexGrow={1} />
-              {latest > 0 && <Text dimColor size="caption">{shortAge(age(polled, new Date(latest).toISOString()))}</Text>}
+              {lastActivityMs > 0 && <Text dimColor size="caption">{shortAge(age(polled, new Date(lastActivityMs).toISOString()))}</Text>}
             </Box>
             {wrapLines(workTitle(work), laneCells - 4, 2).map((text, index) => (
-              <Button key={`v2:card:${work.key}:open${index === 0 ? '' : `:${index}`}`} plain onPress={() => setFocus(work.key)}>
+              <Button
+                key={`v2:card:${work.key}:open${index === 0 ? '' : `:${index}`}`}
+                plain
+                onPress={() => setFocus(isPicked ? null : work.key)}
+              >
                 <Text weight="medium">{text}</Text>
               </Button>
             ))}
-            <Box flexGrow={1} />
-            {lead && (
+            {firstPull && (
               <Text color="subtle" size="caption" wrap="truncate-end">
-                {`${lead.repo} #${lead.number} · ${prCondition(lead)[2]}${pulls.length > 1 ? ` +${pulls.length - 1}` : ''}`}
+                {`${firstPull.repo} #${firstPull.number} · ${prCondition(firstPull)[2]}${openPulls.length > 1 ? ` +${openPulls.length - 1}` : ''}`}
               </Text>
             )}
           </Box>
         )
       }
 
-      const board = (
-        <Box key="v2:board" flexDirection="column" gap="xs" flexGrow={1} flexShrink={1} minWidth={0}>
-          {head('v2:head:board', 'In flight', works.length)}
+      const board = fold('v2:sec:flight', 'In flight', works.length, true, () =>
+        lanesWithWork.length === 0 ? (
+          <Text dimColor size="footnote">No ticket in flight.</Text>
+        ) : (
           <Box key="v2:lanes" gap={2} alignItems="flex-start">
-            {laneItems.map(([name, items]) => (
-              <Box
-                key={`v2:lane:${name}`}
-                flexDirection="column"
-                gap="xs"
-                width={items.length === 0 ? 8 : laneCells}
-                flexShrink={0}
-              >
-                <Text color="subtle" size="caption" weight="semibold">{`${name.toUpperCase()} ${items.length}`}</Text>
-                {items.length === 0 ? <Text dimColor size="caption">—</Text> : items.map(card)}
+            {lanesWithWork.map(([name, items]) => (
+              <Box key={`v2:lane:${name}`} flexDirection="column" gap="xs" width={laneCells} flexShrink={0}>
+                <Text color="subtle" size="caption">{`${name} · ${items.length}`}</Text>
+                {items.map(ticketCard)}
               </Box>
             ))}
           </Box>
-        </Box>
+        ),
       )
 
-      const pickedAsk = needList.find(ask => ask.key === picked)
+      const pickedAsk = needItems.find(ask => ask.key === picked)
       const pickedWork = pickedAsk ? undefined : works.find(work => work.key === picked)
-      const panel = (
-        <Box key="v2:panel" flexDirection="column" gap="sm" width={panelCells} flexShrink={0} borderStyle="round" borderColor="subtle" borderDimColor paddingX={1}>
-          {pickedAsk ? (
-            [
-              <Box key="v2:panel:top" gap="sm" alignItems="center">
-                <Text color={toneOf(pickedAsk)}>●</Text>
-                <Text color="subtle" size="footnote" wrap="truncate-end">{linesOf(pickedAsk)[1]}</Text>
-              </Box>,
-              <Box key="v2:panel:title">
-                <Text size="heading" weight="semibold" wrap="wrap">{linesOf(pickedAsk)[0]}</Text>
-              </Box>,
-              askDetail(pickedAsk),
-            ]
-          ) : pickedWork ? (
-            [
-              <Box key="v2:panel:top" gap="sm" alignItems="center">
-                <Text color={workTone(pickedWork)}>●</Text>
-                <Text color="subtle" size="footnote">{pickedWork.key}</Text>
-                <Box flexGrow={1} />
-                {stageBar(pickedWork.key, pickedWork.stage)}
-              </Box>,
-              <Box key="v2:panel:title">
-                <Text size="heading" weight="semibold" wrap="wrap">{workTitle(pickedWork)}</Text>
-              </Box>,
-              workDetail(pickedWork),
-            ]
-          ) : (
-            <Text dimColor size="footnote">Pick something on the left.</Text>
-          )}
+      const pickedLook = pickedAsk ? askLook(pickedAsk) : undefined
+      const closePanel = async () => {
+        await setFocus(null)
+        if (replying) await update($, edit, () => null)
+      }
+      const panel = (pickedAsk || pickedWork) && (
+        <Box key="v2:panel" flexDirection="column" gap="sm" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1}>
+          <Box key="v2:panel:top" gap="sm" alignItems="center">
+            <Text color={pickedLook?.tone ?? (pickedWork ? workLook(pickedWork).tone : 'inactive')}>●</Text>
+            <Box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text color="subtle" size="footnote" wrap="truncate-end">
+                {pickedLook ? pickedLook.sub : [pickedWork?.key, pickedWork?.issue?.status].filter(Boolean).join(' · ')}
+              </Text>
+            </Box>
+            {pickedWork && stageDots(pickedWork.key, pickedWork.stage)}
+            <Button key="v2:panel:close" label="✕" plain dimColor onPress={() => void closePanel()} />
+          </Box>
+          <Box key="v2:panel:title">
+            <Text size="heading" weight="semibold" wrap="wrap">{pickedLook ? pickedLook.title : pickedWork ? workTitle(pickedWork) : ''}</Text>
+          </Box>
+          {pickedAsk ? askDetail(pickedAsk) : pickedWork && workDetail(pickedWork)}
         </Box>
       )
 
-      const pill = (key: string, color: string, count: number, label: string) => (
-        <Box key={key} gap="xs" alignItems="center" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1} flexShrink={0}>
-          <Text color={color}>●</Text>
+      const pill = (key: string, tone: string, count: number, label: string) => (
+        <Box key={key} gap="xs" alignItems="center" flexShrink={0}>
+          <Text color={tone}>●</Text>
           <Text weight="semibold">{String(count)}</Text>
           <Text color="subtle">{label}</Text>
         </Box>
       )
-      const pills =
-        polled === 0 ? (
-          <Text key="v2:loading" dimColor>Loading...</Text>
-        ) : (
-          <Box key="v2:pills" gap="xs" flexWrap="wrap">
-            {pill('v2:pill:needs', DUSK.attn, needList.length, 'need you')}
-            {pill('v2:pill:working', DUSK.info, workingRows.length, 'working')}
-            {pill('v2:pill:flight', DUSK.accent, works.length, 'in flight')}
-          </Box>
-        )
-      const menuButton = (
-        <Button key="v2:menu" label="⋯" plain dimColor={!isMenuOpen} onPress={() => update($, expanded, current => toggleIn(current, menuKey))} />
+      const menuKey = `${viewPrefix}v2:menu`
+      const isMenuOpen = opened.includes(menuKey)
+      const searchKey = `${viewPrefix}v2:search`
+      const isSearchOut = opened.includes(searchKey) || found !== null
+      const calmHeader = (
+        <Box key="v2:header" gap="md" alignItems="center">
+          {polled === 0 ? (
+            <Text key="v2:loading" dimColor>Loading...</Text>
+          ) : (
+            <Box key="v2:pills" gap="md" alignItems="center" flexWrap="wrap" flexShrink={1}>
+              {pill('v2:pill:needs', DUSK.attn, needItems.length, 'need you')}
+              {pill('v2:pill:working', DUSK.info, workingRows.length, 'working')}
+              {pill('v2:pill:flight', DUSK.accent, works.length, 'in flight')}
+            </Box>
+          )}
+          <Box flexGrow={1} />
+          {isWide && nextLine}
+          {meter && isCollapsed && (
+            <Button key="usage:toggle" plain dimColor onPress={() => update($, isUsageCollapsed, () => false)}>
+              <Text color="subtle">{`◔ ${peak}%`}</Text>
+            </Button>
+          )}
+          <Button key="v2:search" label="⌕" plain dimColor={!isSearchOut} onPress={() => update($, expanded, current => toggleIn(current, searchKey))} />
+          <Button key="v2:menu" label="⋯" plain dimColor={!isMenuOpen} onPress={() => update($, expanded, current => toggleIn(current, menuKey))} />
+        </Box>
       )
       const menu = isMenuOpen && (
         <Box key="v2:menu:items" gap="xs" flexWrap="wrap" justifyContent={isWide ? 'flex-end' : 'flex-start'}>
           {briefButton}
           {standupButton}
           {scanButton}
-          {e.surface === 'desktop' && !(selfId !== undefined && selfId === ccSessionId) && (
+          {isDesktop && !(selfId !== undefined && selfId === ccSessionId) && (
             <Button key="popout" label="Pop out ↗" dimColor onPress={() => void popOut($)} />
           )}
           {cfg.commands?.services && <Button key="goto:services" label="Local services" dimColor onPress={() => void showServices($)} />}
           {refreshButton}
         </Box>
       )
-      const title = <Text key="v2:title" size="heading" weight="semibold">Command Control</Text>
-      const top = isWide ? (
-        <Box key="v2:header" gap={2} alignItems="center">
-          {title}
-          {pills}
-          <Box flexGrow={1} />
-          {nextLine}
-          {usageButton}
-          <Box key="v2:search" width={36} flexShrink={0}>{searchInput}</Box>
-          {menuButton}
-        </Box>
-      ) : (
-        [
-          <Box key="v2:header" gap="sm" alignItems="center">
-            <Box flexGrow={1}>{title}</Box>
-            {usageButton}
-            {menuButton}
-          </Box>,
-          menu,
-          pills,
-          searchInput,
-          nextLine,
-        ]
-      )
 
-      const needs = (
-        <Box key="v2:needs" flexDirection="column" gap="xs">
-          {head('v2:head:needs', 'Needs you', needList.length)}
-          {needList.length === 0 ? <Text dimColor size="footnote">Nothing waiting on you.</Text> : needList.map(needRow)}
-        </Box>
-      )
-      const flightList = (
-        <Box key="v2:flight" flexDirection="column" gap="xs">
-          {head('v2:head:flight', 'In flight', works.length)}
-          {works.length === 0 ? <Text dimColor size="footnote">No ticket in flight.</Text> : works.map(flightRow)}
-        </Box>
-      )
-      const left = (
-        <Box key="v2:left" flexDirection="column" gap="md" width={isWide ? leftCells : undefined} flexShrink={0}>
-          {needs}
-          {since}
-          {betterTitles}
-          {!isWide && flightList}
-          {looseGroup}
-          {closeGroup}
-        </Box>
-      )
+      const sinceLooked = looked ? ` · ${age(polled, new Date(looked.at).toISOString())}` : ''
+      const leftSections = [
+        fold('v2:sec:needs', 'Needs you', needItems.length, true, () =>
+          needItems.length === 0 ? <Text dimColor size="footnote">Nothing waiting on you.</Text> : needItems.map(needRow),
+        ),
+        !isWide && fold('v2:sec:flight', 'In flight', works.length, true, () =>
+          works.length === 0 ? <Text dimColor size="footnote">No ticket in flight.</Text> : works.map(flightRow),
+        ),
+        changes.length > 0 &&
+          fold(
+            'v2:sec:since',
+            `Since you looked${sinceLooked}`,
+            changes.length,
+            false,
+            () => [
+              ...changes.slice(0, 12).map(change => (
+                <Box key={`v2:since:${change.key}`} gap="sm" alignItems="center">
+                  <Text color={change.color}>{change.icon}</Text>
+                  <Box flexShrink={1} minWidth={0}>
+                    <Text wrap="truncate-end">{change.text}</Text>
+                  </Box>
+                </Box>
+              )),
+              changes.length > 12 && <Text key="v2:since:more" dimColor size="caption">{`+${changes.length - 12} more`}</Text>,
+            ],
+            <Button key="since:seen" label="Mark all seen" dimColor onPress={() => void markSeen($, polled)} />,
+          ),
+        ideaRows.length > 0 &&
+          fold(
+            'v2:sec:titles',
+            'Better titles',
+            ideaRows.length,
+            true,
+            () =>
+              ideaRows.map(row => (
+                <Box key={`v2:titles:${row.id}`} flexDirection="column">
+                  <Text dimColor size="footnote" wrap="truncate-end">{row.title}</Text>
+                  {titleIdea(row, ideas[row.id] ?? '')}
+                </Box>
+              )),
+            <Button
+              key="titles:apply-all"
+              label={pendingActions['titles:apply-all'] ? 'Renaming...' : 'Apply all'}
+              dimColor
+              onPress={() =>
+                void applyTitles($, 'titles:apply-all', ideaRows.map(row => ({ id: row.id, title: row.title, name: ideas[row.id] ?? row.title })))
+              }
+            />,
+          ),
+        loose.length > 0 && fold('v2:sec:loose', 'Loose sessions', loose.length, false, () => loose.map(sessionRow)),
+        closeRows.length > 0 && fold('v2:sec:close', 'Clean up', closeRows.length, false, () => closeRows.map(sessionRow), bulkButton(closeRows)),
+      ]
 
       return (
-        <Box flexDirection="column" gap="md">
-          {top}
-          {isWide && menu}
+        <Box flexDirection="column" gap="md" backgroundColor={isDesktop ? DUSK.tint : undefined} padding={isDesktop ? 1 : 0}>
+          {calmHeader}
+          {menu}
+          {isSearchOut && searchInput}
+          {!isWide && nextLine}
           {showDemo && (
             <Text key="demo" color="warning" size="footnote" wrap="wrap">
               Demo data. The buttons won't act on anything. Run /cc2 live to switch back.
@@ -4493,14 +4550,17 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
             results
           ) : isWide ? (
             <Box key="v2:body" gap={3} alignItems="flex-start">
-              {left}
-              {isBoardBeside && board}
-              {panel}
+              <Box key="v2:left" flexDirection="column" gap="md" width={leftCells} flexShrink={0}>
+                {leftSections}
+              </Box>
+              <Box key="v2:right" flexDirection="column" gap="md" flexGrow={1} flexShrink={1} minWidth={0}>
+                {panel}
+                {board}
+              </Box>
             </Box>
           ) : (
-            left
+            leftSections
           )}
-          {isWide && !isBoardBeside && !found && board}
           {newSession}
           {failures}
           <Text dimColor size="caption">Refreshes every {POLL_MS / 1000}s · newest 25 sessions</Text>
