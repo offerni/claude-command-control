@@ -19,6 +19,7 @@ const PANE2 = 'session-board-2'
 const COMMAND2 = 'board2'
 const PANE3 = 'command-control'
 const COMMAND3 = 'cc'
+const COMMAND4 = 'cc2'
 const SESSION_LINK = 'claude://claude.ai/epitaxy/'
 const REVIEW_MS = 300_000
 const CALENDAR_MS = 600_000
@@ -37,6 +38,8 @@ const NOTE_ERROR = /failed|not a ticket|couldn't|refused/i
 const CONFIG_KEYS = ['tickets', 'github', 'search', 'calendar', 'commands', 'repoNote', 'hide']
 const STAGES = ['Build', 'PR', 'Review', 'Merge', 'Release', 'Done']
 const STANDUP = /stand-?up|daily|scrum/i
+const DUSK = { attn: '#dfa98f', fail: '#d495a8', accent: '#a99bdc', ok: '#94c2a6', ship: '#d6c07e', info: '#94b4d8' }
+const DUSK_OF: Record<string, string> = { error: DUSK.fail, warning: DUSK.attn, success: DUSK.ok, merged: DUSK.ship, suggestion: DUSK.attn }
 const TITLE_KEY = /^[A-Z][A-Z0-9]+-\d+:?\s*/
 const SESSIONS = 'ccd_session_mgmt'
 const GH = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
@@ -121,6 +124,7 @@ const holders = atom({ plugin: 'session-board', key: 'holders' } as const, {})
 const config = atom({ plugin: 'session-board', key: 'config' } as const, {})
 const isDemo = atom({ plugin: 'session-board', key: 'isDemo' } as const, false)
 const flightView = atom({ plugin: 'session-board', key: 'flightView' } as const, 'lanes')
+const ccLayout = atom({ plugin: 'session-board', key: 'ccLayout' } as const, 'classic')
 const isNoteOpen = atom({ plugin: 'session-board', key: 'isNoteOpen' } as const, false)
 
 const names = atom({ plugin: 'session-board', key: 'names' } as const, {})
@@ -1317,6 +1321,30 @@ async function closeBoard($: EngineInterface, id: string) {
   timer = undefined
 }
 
+async function openCommandControl($: EngineInterface, args: string, layout: 'classic' | 'v2') {
+  const mode = args.trim().toLowerCase()
+  if (mode === 'demo' || mode === 'live') {
+    await update($, isDemo, () => mode === 'demo')
+    await update($, brief, () => null)
+    await update($, searchByView, () => ({}))
+    await update($, focusByView, () => ({}))
+    await update($, note, () => '')
+    await update($, standup, () => null)
+    await update($, edit, () => null)
+    await update($, draft, () => null)
+  }
+  if ((await read($, ccLayout)) !== layout) {
+    await update($, focusByView, () => ({}))
+    await update($, ccLayout, () => layout)
+  }
+  await $.store.set('ccLayout', layout)
+  await openBoard($, PANE3)
+
+  const opened = mode === 'demo' ? 'Command Control opened with demo data.' : 'Command Control opened.'
+
+  return layout === 'v2' ? `${opened} This is the new layout; /cc switches back.` : opened
+}
+
 async function showServices($: EngineInterface) {
   if (!cfg.commands?.services) return
   try {
@@ -1981,6 +2009,7 @@ export const register: Register = on => {
     await $.command.register({ name: COMMAND, description: 'Open the live board of all your sessions' })
     await $.command.register({ name: COMMAND2, description: 'Open board 2: sessions, PRs, tickets and releases in tabs' })
     await $.command.register({ name: COMMAND3, description: 'Open Command Control: what needs you, work by ticket, search and your day' })
+    await $.command.register({ name: COMMAND4, description: 'Open Command Control in its new layout; /cc goes back to the classic one' })
     await $.tool.register({
       name: 'configure',
       description:
@@ -2043,6 +2072,8 @@ export const register: Register = on => {
     })
     const storedView = await $.store.get('flightView')
     if (storedView === 'lanes' || storedView === 'cards') await update($, flightView, () => storedView)
+    const storedLayout = await $.store.get('ccLayout')
+    if (storedLayout === 'classic' || storedLayout === 'v2') await update($, ccLayout, () => storedLayout)
     const storedOwners = await $.store.get('owners')
     if (storedOwners && typeof storedOwners === 'object') await update($, owners, () => storedOwners as Record<string, Owner>)
     const storedSeen = await $.store.get('seen')
@@ -2082,22 +2113,9 @@ export const register: Register = on => {
     return { result: `Saved Command Control settings: ${JSON.stringify(next)}` }
   })
 
-  on('command.run', { command: COMMAND3 }, async ($, e) => {
-    const mode = e.args.trim().toLowerCase()
-    if (mode === 'demo' || mode === 'live') {
-      await update($, isDemo, () => mode === 'demo')
-      await update($, brief, () => null)
-      await update($, searchByView, () => ({}))
-      await update($, focusByView, () => ({}))
-      await update($, note, () => '')
-      await update($, standup, () => null)
-      await update($, edit, () => null)
-      await update($, draft, () => null)
-    }
-    await openBoard($, PANE3)
+  on('command.run', { command: COMMAND3 }, async ($, e) => ({ text: await openCommandControl($, e.args, 'classic') }))
 
-    return { text: mode === 'demo' ? 'Command Control opened with demo data.' : 'Command Control opened.' }
-  })
+  on('command.run', { command: COMMAND4 }, async ($, e) => ({ text: await openCommandControl($, e.args, 'v2') }))
 
   on('prompt.submit', async ($, e, next) => {
     if (popOutProposedAt === undefined || !DO_IT_HERE.test(e.text)) return next(e)
@@ -2942,6 +2960,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     const marks = await read($, handled)
     const known = await read($, owners)
     const picks = await read($, choices)
+    const isV2 = (await read($, ccLayout)) === 'v2'
 
     const markStatus = (key: string, mark: Handled | undefined) =>
       mark?.isProposed ? (
@@ -3580,7 +3599,31 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       ),
     ]
 
-    if (focused !== null) {
+    const doneButton = (key: string, ticket: string, issue: Jira | null | undefined) =>
+      issue &&
+      issue.category !== 'done' && (
+        <Button
+          key={key}
+          onPress={async () => {
+            if (armedId !== `done:${ticket}`) {
+              await update($, armed, () => `done:${ticket}`)
+
+              return
+            }
+            void closeTicket($, ticket, list.filter(row => ticketFor.get(row.id) === ticket), false, polled)
+          }}
+        >
+          <Text color="success" weight="semibold">
+            {pendingActions[`done:${ticket}`]
+              ? `Closing ${ticket}...`
+              : armedId === `done:${ticket}`
+                ? `Confirm: ${ticket} Done + archive its sessions`
+                : `Mark ${ticket} done`}
+          </Text>
+        </Button>
+      )
+
+    if (focused !== null && !isV2) {
       const work = works.find(item => item.key === focused)
       const issue = work?.issue ?? issues[focused]
       const unreleased = queue.filter(release =>
@@ -3647,27 +3690,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
                 </Box>
               )),
               <Box key="focus:actions" gap="xs" flexWrap="wrap">
-                {issue && issue.category !== 'done' && (
-                  <Button
-                    key="focus:done"
-                    onPress={async () => {
-                      if (armedId !== `done:${focused}`) {
-                        await update($, armed, () => `done:${focused}`)
-
-                        return
-                      }
-                      void closeTicket($, focused, list.filter(row => ticketFor.get(row.id) === focused), false, polled)
-                    }}
-                  >
-                    <Text color="success" weight="semibold">
-                      {pendingActions[`done:${focused}`]
-                        ? `Closing ${focused}...`
-                        : armedId === `done:${focused}`
-                          ? `Confirm: ${focused} Done + archive its sessions`
-                          : `Mark ${focused} done`}
-                    </Text>
-                  </Button>
-                )}
+                {doneButton('focus:done', focused, issue)}
                 <Button
                   key="focus:start"
                   label="New session"
@@ -3857,7 +3880,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     const section = (key: string, title: string, children: RenderChildren, action?: RenderChildren) => (
       <Box key={key} flexDirection="column" gap="xs">
         <Box gap="sm" alignItems="center" justifyContent="space-between">
-          <Text weight="bold">{title}</Text>
+          {isV2 ? <Text color="subtle" size="caption" weight="semibold">{title.toUpperCase()}</Text> : <Text weight="bold">{title}</Text>}
           {action}
         </Box>
         {children}
@@ -4036,6 +4059,454 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         [looseGroup, closeGroup]
       ),
     ]
+
+    if (isV2) {
+      const leftCells = 44
+      const panelCells = 46
+      const boardCells = usable - leftCells - panelCells - 6
+      const isBoardBeside = boardCells >= 64
+      const rowCells = (isWide ? leftCells : columns) - 12
+      const menuKey = `${viewPrefix}v2:menu`
+      const isMenuOpen = opened.includes(menuKey)
+      const isHoverable = e.surface === 'desktop'
+      const shortAge = (text: string | undefined) => (text ?? '').replace(' ago', '')
+
+      const needList = [
+        ...sessionAsks,
+        ...prAsks.filter(ask => ask.color !== 'success'),
+        ...reviewAsks,
+        ...prAsks.filter(ask => ask.color === 'success'),
+        ...releaseAsks,
+      ]
+      const replying = sessionAsks.find(ask => ask.row && editing?.kind === 'message' && editing.id === `${viewPrefix}${ask.row.id}`)
+      const picked = replying?.key ?? focused ?? needList[0]?.key ?? works[0]?.key ?? null
+
+      const toneOf = (ask: Ask) =>
+        ask.row
+          ? DUSK.attn
+          : ask.key.startsWith('ask:')
+            ? DUSK.accent
+            : ask.key.startsWith('now:release:')
+              ? DUSK.ship
+              : (DUSK_OF[ask.color] ?? 'inactive')
+      const linesOf = (ask: Ask): [string, string] => {
+        if (ask.row) return [ask.row.title.replace(TITLE_KEY, ''), [ticketFor.get(ask.row.id), ask.status].filter(Boolean).join(' · ')]
+        if (ask.key.startsWith('ask:')) return [ask.status, `${ask.title} · ${ask.age ?? ''}`]
+        if (ask.key.startsWith('now:release:')) return [`${ask.title} ready to release`, ask.status]
+
+        return [`${ask.status.charAt(0).toUpperCase()}${ask.status.slice(1)}`, ask.title]
+      }
+      const workTone = (work: Work) =>
+        work.rows.some(rowNeeds) ? DUSK.attn : work.rows.some(rowWorking) ? DUSK.info : work.stage >= 5 ? DUSK.ok : 'inactive'
+      const workNote = (work: Work) =>
+        work.rows.some(rowNeeds)
+          ? 'needs you'
+          : work.rows.some(rowWorking)
+            ? 'working'
+            : work.stage >= 6
+              ? `${work.rows.length} session${work.rows.length === 1 ? '' : 's'} to archive`
+              : work.stage >= 5
+                ? 'close the ticket'
+                : work.rows.length === 0
+                  ? 'no session'
+                  : 'idle'
+      const workTitle = (work: Work) => work.issue?.summary ?? work.key
+
+      const head = (key: string, title: string, count: number) => (
+        <Box key={key} gap="sm" alignItems="center">
+          <Text color="subtle" size="caption" weight="semibold">{title.toUpperCase()}</Text>
+          <Text dimColor size="caption">{String(count)}</Text>
+        </Box>
+      )
+
+      const stageBar = (key: string, stage: number) => {
+        const lane = shownLanes.findIndex(([, stages]) => stages.includes(stage))
+        const filled = stage >= 5 || lane < 0 ? shownLanes.length : lane + 1
+        const name = stage >= 5 ? 'Done' : (shownLanes[lane]?.[0] ?? STAGES[stage] ?? '')
+
+        return (
+          <Box key={`v2:stage:${key}`} alignItems="center" flexShrink={0}>
+            <Text color={DUSK.accent}>{'━'.repeat(filled)}</Text>
+            {filled < shownLanes.length && <Text color="inactive">{'━'.repeat(shownLanes.length - filled)}</Text>}
+            <Text color="subtle" size="caption">{` ${name}`}</Text>
+          </Box>
+        )
+      }
+
+      const askDetail = (ask: Ask) => (
+        <Box key={`v2:need:${ask.key}:detail`} flexDirection="column" gap="xs" marginLeft={isWide ? 0 : 2}>
+          {ask.row && facts(ask.row, `v2:${ask.key}:facts`)}
+          {ask.extra}
+          <Box gap="xs" flexWrap="wrap" alignItems="center">{ask.action}</Box>
+          {ask.row && editing?.kind === 'message' && editing.id === `${viewPrefix}${ask.row.id}` && controls(ask.row)[2]}
+          {ask.href && (
+            <Box key={`v2:need:${ask.key}:link`}>
+              <Link href={ask.href}>
+                <Text color="subtle" size="footnote" underline>Open on GitHub ↗</Text>
+              </Link>
+            </Box>
+          )}
+        </Box>
+      )
+
+      const needRow = (ask: Ask) => {
+        const rowKey = `v2:need:${ask.key}`
+        const openKey = `${viewPrefix}${rowKey}`
+        const isOpen = isWide ? picked === ask.key : opened.includes(openKey) || replying?.key === ask.key
+        const [title, sub] = linesOf(ask)
+
+        return (
+          <Box key={rowKey} flexDirection="column" gap="xs">
+            <Box gap="sm" alignItems="flex-start">
+              <Text color={toneOf(ask)}>●</Text>
+              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Button
+                  key={`${rowKey}:open`}
+                  plain
+                  onPress={() => (isWide ? setFocus(ask.key) : update($, expanded, current => toggleIn(current, openKey)))}
+                >
+                  <Text weight={isOpen ? 'semibold' : 'medium'}>{fitCells(title, rowCells)}</Text>
+                </Button>
+                {sub !== '' && <Text color="subtle" size="footnote" wrap="truncate-end">{sub}</Text>}
+              </Box>
+              {ask.age && !ask.isStacked && <Text dimColor size="caption">{shortAge(ask.age)}</Text>}
+              {!isOpen && (
+                <Box gap="xs" flexShrink={0} display={isHoverable ? 'none' : undefined} hover={isHoverable ? { display: 'flex' } : undefined}>
+                  {ask.action}
+                </Box>
+              )}
+            </Box>
+            {isOpen && !isWide && askDetail(ask)}
+          </Box>
+        )
+      }
+
+      const prLine = (workKey: string, pr: Pr) => {
+        const [, color, text] = prCondition(pr)
+
+        return (
+          <Box key={`v2:pr:${workKey}:${pr.repo}#${pr.number}`} gap="sm" alignItems="center">
+            <Text color={DUSK_OF[color] ?? 'inactive'}>●</Text>
+            <Box flexShrink={0}>
+              <Link href={pr.url}>
+                <Text underline>{`${pr.repo} #${pr.number}`}</Text>
+              </Link>
+            </Box>
+            <Box flexShrink={1} minWidth={0}>
+              <Text color="subtle" size="footnote" wrap="truncate-end">{text}</Text>
+            </Box>
+          </Box>
+        )
+      }
+
+      const sessionItem = (row: Row) => {
+        const openKey = `${viewPrefix}v2:session:${row.id}`
+        const isShown = opened.includes(openKey)
+        const state = stateOf(row)
+        const advice = advised.get(row.id)
+        const ticket = ticketFor.get(row.id)
+        const color =
+          state === 'working' ? DUSK.info : state === 'needs' ? DUSK.attn : advice?.level === 'should' ? DUSK.ship : 'inactive'
+        const gist =
+          state === 'close' && advice
+            ? `${advice.level === 'should' ? 'Should close' : 'Can close'}: ${advice.reason}`
+            : row.brief || firstSentence(row.status)
+
+        return (
+          <Box key={`v2:session:${row.id}`} flexDirection="column" gap="xs">
+            <Box gap="sm" alignItems="flex-start">
+              <Text color={color}>●</Text>
+              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Button key={`v2:session:${row.id}:open`} plain onPress={() => update($, expanded, current => toggleIn(current, openKey))}>
+                  <Text weight="medium">{fitCells(row.title, (isWide ? panelCells : columns) - 14)}</Text>
+                </Button>
+                {gist !== '' && <Text color="subtle" size="footnote" wrap="truncate-end">{gist}</Text>}
+              </Box>
+              <Text dimColor size="caption">{shortAge(age(polled, row.lastActivityAt))}</Text>
+            </Box>
+            {isShown && (
+              <Box key={`v2:session:${row.id}:more`} flexDirection="column" gap="xs" marginLeft={2}>
+                {facts(row, `v2:session:${row.id}:facts`)}
+                {controls(row).filter((_, index) => index !== 2 || replying?.row?.id !== row.id)}
+                {ticket && (
+                  <Button key={`v2:session:${row.id}:unrelated`} label="Not related to this ticket" dimColor onPress={() => void markUnrelated($, row, ticket)} />
+                )}
+              </Box>
+            )}
+          </Box>
+        )
+      }
+
+      const workDetail = (work: Work) => {
+        const unreleased = queue.filter(release =>
+          work.prs.some(pr => pr.repo === release.repo && pr.state === 'MERGED' && release.pending.some(merged => merged.number === pr.number)),
+        )
+        const href = ticketUrl(work.key)
+
+        return (
+          <Box key={`v2:detail:${work.key}`} flexDirection="column" gap="sm" marginLeft={isWide ? 0 : 2}>
+            {work.rows.length === 0 ? <Text dimColor size="footnote">No session yet.</Text> : work.rows.map(sessionItem)}
+            {work.prs.map(pr => prLine(work.key, pr))}
+            {unreleased.map(release => (
+              <Button
+                key={`v2:release:${work.key}:${release.repo}`}
+                label={pendingActions[`release:${release.repo}`] ? 'Starting...' : `Release ${release.repo} · ${release.pending.length} since ${release.tag}`}
+                onPress={() => void startRelease($, release)}
+              />
+            ))}
+            <Box gap="xs" flexWrap="wrap" alignItems="center">
+              {doneButton(`v2:done:${work.key}`, work.key, work.issue)}
+              <Button
+                key={`v2:start:${work.key}`}
+                label="New session"
+                dimColor
+                onPress={() => update($, draft, () => ({ key: work.key, summary: work.issue?.summary ?? '' }))}
+              />
+              {href && (
+                <Box key={`v2:ticket:${work.key}`}>
+                  <Link href={href}>
+                    <Text color="subtle" size="footnote" underline>Ticket ↗</Text>
+                  </Link>
+                </Box>
+              )}
+            </Box>
+          </Box>
+        )
+      }
+
+      const flightRow = (work: Work) => {
+        const rowKey = `v2:flight:${work.key}`
+        const openKey = `${viewPrefix}${rowKey}`
+        const isOpen = opened.includes(openKey)
+
+        return (
+          <Box key={rowKey} flexDirection="column" gap="xs">
+            <Box gap="sm" alignItems="flex-start">
+              <Text color={workTone(work)}>●</Text>
+              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Button key={`${rowKey}:open`} plain onPress={() => update($, expanded, current => toggleIn(current, openKey))}>
+                  <Text weight={isOpen ? 'semibold' : 'medium'}>{fitCells(workTitle(work), columns - 26)}</Text>
+                </Button>
+                <Text color="subtle" size="footnote" wrap="truncate-end">{`${work.key} · ${workNote(work)}`}</Text>
+              </Box>
+              {stageBar(work.key, work.stage)}
+            </Box>
+            {isOpen && workDetail(work)}
+          </Box>
+        )
+      }
+
+      const laneItems: [string, Work[]][] = [
+        ...shownLanes.map(([name, stages]): [string, Work[]] => [name, liveWorks.filter(work => stages.includes(work.stage))]),
+        ['Done', doneWorks],
+      ]
+      const emptyLanes = laneItems.filter(([, items]) => items.length === 0).length
+      const laneCells = Math.floor(
+        ((isBoardBeside ? boardCells : usable) - (laneItems.length - 1) * 2 - emptyLanes * 8) / Math.max(1, laneItems.length - emptyLanes),
+      )
+
+      const card = (work: Work) => {
+        const isPicked = picked === work.key
+        const latest = Math.max(0, ...work.rows.map(row => Date.parse(row.lastActivityAt)))
+        const pulls = work.prs.filter(pr => pr.state !== 'CLOSED')
+        const lead = pulls[0]
+
+        return (
+          <Box
+            key={`v2:card:${work.key}`}
+            flexDirection="column"
+            borderStyle="round"
+            borderColor={isPicked ? DUSK.accent : 'subtle'}
+            borderDimColor={!isPicked}
+            paddingX={1}
+            height={7}
+          >
+            <Box gap="sm" alignItems="center">
+              <Text color={workTone(work)}>●</Text>
+              <Text color="subtle" size="footnote">{work.key}</Text>
+              <Box flexGrow={1} />
+              {latest > 0 && <Text dimColor size="caption">{shortAge(age(polled, new Date(latest).toISOString()))}</Text>}
+            </Box>
+            {wrapLines(workTitle(work), laneCells - 4, 2).map((text, index) => (
+              <Button key={`v2:card:${work.key}:open${index === 0 ? '' : `:${index}`}`} plain onPress={() => setFocus(work.key)}>
+                <Text weight="medium">{text}</Text>
+              </Button>
+            ))}
+            <Box flexGrow={1} />
+            {lead && (
+              <Text color="subtle" size="caption" wrap="truncate-end">
+                {`${lead.repo} #${lead.number} · ${prCondition(lead)[2]}${pulls.length > 1 ? ` +${pulls.length - 1}` : ''}`}
+              </Text>
+            )}
+          </Box>
+        )
+      }
+
+      const board = (
+        <Box key="v2:board" flexDirection="column" gap="xs" flexGrow={1} flexShrink={1} minWidth={0}>
+          {head('v2:head:board', 'In flight', works.length)}
+          <Box key="v2:lanes" gap={2} alignItems="flex-start">
+            {laneItems.map(([name, items]) => (
+              <Box
+                key={`v2:lane:${name}`}
+                flexDirection="column"
+                gap="xs"
+                width={items.length === 0 ? 8 : laneCells}
+                flexShrink={0}
+              >
+                <Text color="subtle" size="caption" weight="semibold">{`${name.toUpperCase()} ${items.length}`}</Text>
+                {items.length === 0 ? <Text dimColor size="caption">—</Text> : items.map(card)}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )
+
+      const pickedAsk = needList.find(ask => ask.key === picked)
+      const pickedWork = pickedAsk ? undefined : works.find(work => work.key === picked)
+      const panel = (
+        <Box key="v2:panel" flexDirection="column" gap="sm" width={panelCells} flexShrink={0} borderStyle="round" borderColor="subtle" borderDimColor paddingX={1}>
+          {pickedAsk ? (
+            [
+              <Box key="v2:panel:top" gap="sm" alignItems="center">
+                <Text color={toneOf(pickedAsk)}>●</Text>
+                <Text color="subtle" size="footnote" wrap="truncate-end">{linesOf(pickedAsk)[1]}</Text>
+              </Box>,
+              <Box key="v2:panel:title">
+                <Text size="heading" weight="semibold" wrap="wrap">{linesOf(pickedAsk)[0]}</Text>
+              </Box>,
+              askDetail(pickedAsk),
+            ]
+          ) : pickedWork ? (
+            [
+              <Box key="v2:panel:top" gap="sm" alignItems="center">
+                <Text color={workTone(pickedWork)}>●</Text>
+                <Text color="subtle" size="footnote">{pickedWork.key}</Text>
+                <Box flexGrow={1} />
+                {stageBar(pickedWork.key, pickedWork.stage)}
+              </Box>,
+              <Box key="v2:panel:title">
+                <Text size="heading" weight="semibold" wrap="wrap">{workTitle(pickedWork)}</Text>
+              </Box>,
+              workDetail(pickedWork),
+            ]
+          ) : (
+            <Text dimColor size="footnote">Pick something on the left.</Text>
+          )}
+        </Box>
+      )
+
+      const pill = (key: string, color: string, count: number, label: string) => (
+        <Box key={key} gap="xs" alignItems="center" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1} flexShrink={0}>
+          <Text color={color}>●</Text>
+          <Text weight="semibold">{String(count)}</Text>
+          <Text color="subtle">{label}</Text>
+        </Box>
+      )
+      const pills =
+        polled === 0 ? (
+          <Text key="v2:loading" dimColor>Loading...</Text>
+        ) : (
+          <Box key="v2:pills" gap="xs" flexWrap="wrap">
+            {pill('v2:pill:needs', DUSK.attn, needList.length, 'need you')}
+            {pill('v2:pill:working', DUSK.info, workingRows.length, 'working')}
+            {pill('v2:pill:flight', DUSK.accent, works.length, 'in flight')}
+          </Box>
+        )
+      const menuButton = (
+        <Button key="v2:menu" label="⋯" plain dimColor={!isMenuOpen} onPress={() => update($, expanded, current => toggleIn(current, menuKey))} />
+      )
+      const menu = isMenuOpen && (
+        <Box key="v2:menu:items" gap="xs" flexWrap="wrap" justifyContent={isWide ? 'flex-end' : 'flex-start'}>
+          {briefButton}
+          {standupButton}
+          {scanButton}
+          {e.surface === 'desktop' && !(selfId !== undefined && selfId === ccSessionId) && (
+            <Button key="popout" label="Pop out ↗" dimColor onPress={() => void popOut($)} />
+          )}
+          {cfg.commands?.services && <Button key="goto:services" label="Local services" dimColor onPress={() => void showServices($)} />}
+          {refreshButton}
+        </Box>
+      )
+      const title = <Text key="v2:title" size="heading" weight="semibold">Command Control</Text>
+      const top = isWide ? (
+        <Box key="v2:header" gap={2} alignItems="center">
+          {title}
+          {pills}
+          <Box flexGrow={1} />
+          {nextLine}
+          {usageButton}
+          <Box key="v2:search" width={36} flexShrink={0}>{searchInput}</Box>
+          {menuButton}
+        </Box>
+      ) : (
+        [
+          <Box key="v2:header" gap="sm" alignItems="center">
+            <Box flexGrow={1}>{title}</Box>
+            {usageButton}
+            {menuButton}
+          </Box>,
+          menu,
+          pills,
+          searchInput,
+          nextLine,
+        ]
+      )
+
+      const needs = (
+        <Box key="v2:needs" flexDirection="column" gap="xs">
+          {head('v2:head:needs', 'Needs you', needList.length)}
+          {needList.length === 0 ? <Text dimColor size="footnote">Nothing waiting on you.</Text> : needList.map(needRow)}
+        </Box>
+      )
+      const flightList = (
+        <Box key="v2:flight" flexDirection="column" gap="xs">
+          {head('v2:head:flight', 'In flight', works.length)}
+          {works.length === 0 ? <Text dimColor size="footnote">No ticket in flight.</Text> : works.map(flightRow)}
+        </Box>
+      )
+      const left = (
+        <Box key="v2:left" flexDirection="column" gap="md" width={isWide ? leftCells : undefined} flexShrink={0}>
+          {needs}
+          {since}
+          {betterTitles}
+          {!isWide && flightList}
+          {looseGroup}
+          {closeGroup}
+        </Box>
+      )
+
+      return (
+        <Box flexDirection="column" gap="md">
+          {top}
+          {isWide && menu}
+          {showDemo && (
+            <Text key="demo" color="warning" size="footnote" wrap="wrap">
+              Demo data. The buttons won't act on anything. Run /cc2 live to switch back.
+            </Text>
+          )}
+          {noteBar}
+          {usagePanel}
+          {standupBox}
+          {briefBox}
+          {found ? (
+            results
+          ) : isWide ? (
+            <Box key="v2:body" gap={3} alignItems="flex-start">
+              {left}
+              {isBoardBeside && board}
+              {panel}
+            </Box>
+          ) : (
+            left
+          )}
+          {isWide && !isBoardBeside && !found && board}
+          {newSession}
+          {failures}
+          <Text dimColor size="caption">Refreshes every {POLL_MS / 1000}s · newest 25 sessions</Text>
+        </Box>
+      )
+    }
 
     return (
       <Box flexDirection="column" gap="md">

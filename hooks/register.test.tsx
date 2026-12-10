@@ -2308,3 +2308,101 @@ test('/cc demo shows sample work without fetching anything, and /cc live switche
   expect(w.listCalls).toBeGreaterThan(fetchedBefore)
   await ui.unmount()
 })
+
+const CC2 = { ...BOARD, command: 'cc2' } as const
+const CC_WIDE = { ...PANE3, surface: 'desktop', props: { ...PANE3.props, bodyColumns: 170 } } as const
+const CC_SIDE = { ...PANE3, surface: 'desktop', props: { ...PANE3.props, bodyColumns: 64 } } as const
+
+async function keysStarting(ui: { findAll: (query: { type?: string }) => Promise<{ key: string | undefined }[]> }, prefix: string) {
+  return (await ui.findAll({ type: 'Box' })).flatMap(node => (node.key?.startsWith(prefix) ? [node.key] : []))
+}
+
+test('/cc2 lists everything that needs you in one list, worst first, and every ticket in flight with its stage', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await keysStarting(ui, 'v2:need:')).toEqual([
+    'v2:need:now:demo_1',
+    'v2:need:now:billing#88',
+    'v2:need:now:docs#5',
+    'v2:need:ask:shared#34',
+    'v2:need:now:reports#57',
+    'v2:need:now:release:billing',
+    'v2:need:now:release:search',
+  ])
+  expect(await keysStarting(ui, 'v2:flight:')).toEqual(['v2:flight:ABC-142', 'v2:flight:ABC-131', 'v2:flight:ABC-139', 'v2:flight:ABC-120'])
+  expect((await ui.find({ key: 'v2:stage:ABC-131' }))?.text).toBe('━━━━ Merge')
+  expect(w.stored.ccLayout).toBe('v2')
+  await ui.unmount()
+})
+
+test('/cc2 keeps the extra buttons behind the menu, and the menu shows every one of them', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await ui.find({ key: 'brief' })).toBeUndefined()
+
+  await ui.press({ key: 'v2:menu' })
+  expect((await ui.findAll({ type: 'Button' })).map(node => node.key).filter(key => ['brief', 'standup', 'scan-titles', 'popout', 'goto:services', 'refresh'].includes(key ?? ''))).toEqual([
+    'brief',
+    'standup',
+    'scan-titles',
+    'popout',
+    'goto:services',
+    'refresh',
+  ])
+  await ui.unmount()
+})
+
+test('/cc2 side panel opens a row in place to show its detail and actions, and closes it again', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await ui.find({ key: 'v2:need:now:demo_1:detail' })).toBeUndefined()
+
+  await ui.press({ key: 'v2:need:now:demo_1:open' })
+  expect(await ui.find({ key: 'v2:need:now:demo_1:detail' })).toBeDefined()
+  expect((await ui.find({ key: 'now:demo_1:reply' }))?.text).toBe('Reply')
+
+  await ui.press({ key: 'v2:flight:ABC-131:open' })
+  expect((await ui.find({ key: 'v2:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
+
+  await ui.press({ key: 'v2:need:now:demo_1:open' })
+  expect(await ui.find({ key: 'v2:need:now:demo_1:detail' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('/cc2 expanded shows the picked item on the right, the first thing that needs you until something is picked', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_WIDE)
+
+  expect(await keysStarting(ui, 'v2:lane:')).toEqual(['v2:lane:Build', 'v2:lane:Review', 'v2:lane:Merge', 'v2:lane:Release', 'v2:lane:Done'])
+  expect((await ui.find({ key: 'v2:panel:title' }))?.text).toBe('Add CSV export to invoices')
+
+  await ui.press({ key: 'v2:card:ABC-131:open' })
+  expect((await ui.find({ key: 'v2:panel:title' }))?.text).toBe('Report dates use the wrong timezone')
+  expect((await ui.find({ key: 'v2:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
+  await ui.unmount()
+})
+
+test('/cc goes back to the classic layout after /cc2', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  await $.command.run(CC)
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_WIDE)
+
+  expect(w.stored.ccLayout).toBe('classic')
+  expect(await keysStarting(ui, 'v2:')).toEqual([])
+  expect((await ui.find({ key: 'work:ABC-142:open' }))?.text).toBe('ABC-142')
+  await ui.unmount()
+})

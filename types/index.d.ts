@@ -143,6 +143,7 @@ declare module 'claude-code' {
       config: CcConfig
       isDemo: boolean
       flightView: 'lanes' | 'cards'
+      ccLayout: 'classic' | 'v2'
       isNoteOpen: boolean
     }
   }
