@@ -3003,16 +3003,16 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       return ticket && !row.title.includes(ticket) ? `${ticket} · ${row.title}` : row.title
     }
 
-    const prCondition = (pr: Pr): [string, Color, string] => {
-      if (pr.state === 'MERGED') return ['↑', 'merged', 'merged']
-      if (pr.state === 'CLOSED') return ['✕', 'subtle', 'closed']
-      if (pr.ci === 'FAILURE' || pr.ci === 'ERROR') return ['✕', 'error', `${checkNames(pr.failing) || 'CI'} failing`]
-      if (pr.mergeable === 'CONFLICTING') return ['✕', 'error', 'merge conflicts']
-      if (pr.openThreads > 0) return [`◇${pr.openThreads}`, 'warning', `${pr.openThreads} open threads`]
-      if (isReady(pr)) return ['✓', 'success', 'approved, ready to merge']
-      if (pr.isDraft) return ['draft', 'inactive', 'draft']
+    const prCondition = (pr: Pr): [Color, string] => {
+      if (pr.state === 'MERGED') return ['merged', 'merged']
+      if (pr.state === 'CLOSED') return ['subtle', 'closed']
+      if (pr.ci === 'FAILURE' || pr.ci === 'ERROR') return ['error', `${checkNames(pr.failing) || 'CI'} failing`]
+      if (pr.mergeable === 'CONFLICTING') return ['error', 'merge conflicts']
+      if (pr.openThreads > 0) return ['warning', `${pr.openThreads} open threads`]
+      if (isReady(pr)) return ['success', 'approved, ready to merge']
+      if (pr.isDraft) return ['inactive', 'draft']
 
-      return ['◌', 'subtle', pr.ci === 'PENDING' || pr.ci === 'EXPECTED' ? 'CI running' : 'in review']
+      return ['subtle', pr.ci === 'PENDING' || pr.ci === 'EXPECTED' ? 'CI running' : 'in review']
     }
 
     const sessionAsks: Ask[] = list
@@ -3048,7 +3048,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       const mark = marks[`${pr.repo}#${pr.number}`]
       const isAddressed = isHandled(mark, prSig(pr), polled)
       const options = picks[prKeyOf(pr)]
-      const [, color, status] = prCondition(pr)
+      const [color, status] = prCondition(pr)
       const fix = (label: string, request: string, href = pr.url): Ask[] => [
         {
           key,
@@ -3578,7 +3578,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     }
 
     const prLine = (workKey: string, pr: Pr) => {
-      const [, color, text] = prCondition(pr)
+      const [color, text] = prCondition(pr)
 
       return (
         <Box key={`cc:pr:${workKey}:${pr.repo}#${pr.number}`} gap="sm" alignItems="center">
@@ -3742,7 +3742,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           ))}
           {firstPull && (
             <Text color="subtle" size="caption" wrap="truncate-end">
-              {`${firstPull.repo} · ${prCondition(firstPull)[2]}${openPulls.length > 1 ? ` · ${openPulls.length} PRs` : ''}`}
+              {`${firstPull.repo} · ${prCondition(firstPull)[1]}${openPulls.length > 1 ? ` · ${openPulls.length} PRs` : ''}`}
             </Text>
           )}
         </Box>
