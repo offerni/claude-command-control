@@ -4471,56 +4471,50 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       const searchKey = `${viewPrefix}v2:search`
       const isSearchOut = opened.includes(searchKey) || found !== null
       const calmHeader = (
-        <Box key="v2:header" gap="md" alignItems="center">
+        <Box key="v2:header" gap={isWide ? 'md' : 'sm'} alignItems="center" flexWrap={isWide ? undefined : 'wrap'}>
           {polled === 0 ? (
             <Text key="v2:loading" dimColor>Loading...</Text>
           ) : (
-            <Box key="v2:pills" gap="md" alignItems="center" flexWrap="wrap" flexShrink={1}>
+            <Box key="v2:pills" gap={isWide ? 'md' : 'sm'} alignItems="center" flexShrink={0}>
               {needItems.length > 0 && pill('v2:pill:needs', DUSK.attn, needItems.length, 'need you')}
               {workingRows.length > 0 && pill('v2:pill:working', DUSK.info, workingRows.length, 'working')}
               {works.length > 0 && pill('v2:pill:flight', DUSK.accent, works.length, 'in flight')}
               {needItems.length + workingRows.length + works.length === 0 && <Text color="subtle">All clear</Text>}
             </Box>
           )}
-          <Box flexGrow={1} />
-          {isWide && nextLine}
-          {isWide && meter && isCollapsed && (
-            <Button key="usage:toggle" plain dimColor onPress={() => update($, isUsageCollapsed, () => false)}>
-              <Text color="subtle">{`◔ ${peak}%`}</Text>
-            </Button>
-          )}
-          <Button key="v2:search" label="Search" plain dimColor={!isSearchOut} onPress={() => update($, expanded, current => toggleIn(current, searchKey))} />
-          <Button
-            key="v2:menu"
-            label={isMenuOpen ? 'More ▴' : 'More ▾'}
-            plain
-            dimColor={!isMenuOpen}
-            onPress={() => update($, expanded, current => toggleIn(current, menuKey))}
-          />
+          <Box key="v2:controls" gap={isWide ? 'md' : 'sm'} alignItems="center" justifyContent="flex-end" flexGrow={1} flexShrink={isWide ? 1 : 0} minWidth={0}>
+            {isWide && nextLine}
+            {isWide && meter && isCollapsed && (
+              <Button key="usage:toggle" plain dimColor onPress={() => update($, isUsageCollapsed, () => false)}>
+                <Text color="subtle">{`◔ ${peak}%`}</Text>
+              </Button>
+            )}
+            <Button key="v2:search" label="Search" plain dimColor={!isSearchOut} onPress={() => update($, expanded, current => toggleIn(current, searchKey))} />
+            <Button
+              key="v2:menu"
+              label={isMenuOpen ? 'More ▴' : 'More ▾'}
+              plain
+              dimColor={!isMenuOpen}
+              onPress={() => update($, expanded, current => toggleIn(current, menuKey))}
+            />
+          </Box>
         </Box>
       )
       const menu = isMenuOpen && (
-        <Box
-          key="v2:menu:items"
-          flexDirection="column"
-          alignSelf="flex-end"
-          gap="xs"
-          borderStyle="round"
-          borderColor="subtle"
-          borderDimColor
-          paddingX={1}
-        >
-          {!isWide && meter && isCollapsed && (
-            <Button key="usage:toggle" label={`Usage ${peak}%`} dimColor onPress={() => update($, isUsageCollapsed, () => false)} />
-          )}
-          {briefButton}
-          {standupButton}
-          {scanButton}
-          {isDesktop && !(selfId !== undefined && selfId === ccSessionId) && (
-            <Button key="popout" label="Pop out ↗" dimColor onPress={() => void popOut($)} />
-          )}
-          {cfg.commands?.services && <Button key="goto:services" label="Local services" dimColor onPress={() => void showServices($)} />}
-          {refreshButton}
+        <Box key="v2:menu:items" flexDirection="column" alignItems="flex-end" gap="xs">
+          <Box key="v2:menu:row" gap="xs" flexWrap="wrap" justifyContent="flex-end">
+            {!isWide && meter && isCollapsed && (
+              <Button key="usage:toggle" label={`Usage ${peak}%`} dimColor onPress={() => update($, isUsageCollapsed, () => false)} />
+            )}
+            {briefButton}
+            {standupButton}
+            {scanButton}
+            {isDesktop && !(selfId !== undefined && selfId === ccSessionId) && (
+              <Button key="popout" label="Pop out ↗" dimColor onPress={() => void popOut($)} />
+            )}
+            {cfg.commands?.services && <Button key="goto:services" label="Local services" dimColor onPress={() => void showServices($)} />}
+            {refreshButton}
+          </Box>
           <Text dimColor size="caption">Refreshes every {POLL_MS / 1000}s · newest 25 sessions</Text>
         </Box>
       )
