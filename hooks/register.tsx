@@ -26,11 +26,11 @@ const BAND_MS = 30_000
 const BAND_STALE_MS = 300_000
 const HANDLED_MS = 1_800_000
 const WIDE_COLUMNS = 120
-const LANES: [string, number[], string][] = [
-  ['Build', [0, 1], 'No ticket in build'],
-  ['Review', [2], 'Nothing in review'],
-  ['Merge', [3], 'Nothing ready to merge'],
-  ['Release', [4], 'Nothing waiting to ship'],
+const LANES: [string, number[]][] = [
+  ['Build', [0, 1]],
+  ['Review', [2]],
+  ['Merge', [3]],
+  ['Release', [4]],
 ]
 const NOTE_ERROR = /failed|not a ticket|couldn't|refused/i
 const CONFIG_KEYS = ['tickets', 'github', 'search', 'calendar', 'commands', 'repoNote', 'hide']
@@ -114,14 +114,13 @@ const seen = atom({ plugin: 'session-board', key: 'seen' } as const, null)
 const brief = atom({ plugin: 'session-board', key: 'brief' } as const, null)
 const focusByView = atom({ plugin: 'session-board', key: 'focusByView' } as const, {})
 const band = atom({ plugin: 'session-board', key: 'band' } as const, null)
-const collapsed = atom({ plugin: 'session-board', key: 'collapsed' } as const, ['now:releases'])
+const collapsed = atom({ plugin: 'session-board', key: 'collapsed' } as const, [])
 const handled = atom({ plugin: 'session-board', key: 'handled' } as const, {})
 const owners = atom({ plugin: 'session-board', key: 'owners' } as const, {})
 const choices = atom({ plugin: 'session-board', key: 'choices' } as const, {})
 const holders = atom({ plugin: 'session-board', key: 'holders' } as const, {})
 const config = atom({ plugin: 'session-board', key: 'config' } as const, {})
 const isDemo = atom({ plugin: 'session-board', key: 'isDemo' } as const, false)
-const flightView = atom({ plugin: 'session-board', key: 'flightView' } as const, 'lanes')
 const isNoteOpen = atom({ plugin: 'session-board', key: 'isNoteOpen' } as const, false)
 
 const names = atom({ plugin: 'session-board', key: 'names' } as const, {})
@@ -1327,23 +1326,6 @@ function shortAge(text: string | undefined) {
   return (text ?? '').replace(' ago', '')
 }
 
-async function openCommandControl($: EngineInterface, args: string) {
-  const mode = args.trim().toLowerCase()
-  if (mode === 'demo' || mode === 'live') {
-    await update($, isDemo, () => mode === 'demo')
-    await update($, brief, () => null)
-    await update($, searchByView, () => ({}))
-    await update($, focusByView, () => ({}))
-    await update($, note, () => '')
-    await update($, standup, () => null)
-    await update($, edit, () => null)
-    await update($, draft, () => null)
-  }
-  await openBoard($, PANE3)
-
-  return mode === 'demo' ? 'Command Control opened with demo data.' : 'Command Control opened.'
-}
-
 async function showServices($: EngineInterface) {
   if (!cfg.commands?.services) return
   try {
@@ -1363,7 +1345,7 @@ async function resetView($: EngineInterface) {
   await update($, expanded, () => [])
   await update($, groupsOpen, () => [])
   await update($, openForks, () => [])
-  await update($, collapsed, () => ['now:releases'])
+  await update($, collapsed, () => [])
   await update($, rows, () => [])
   await update($, prs, () => [])
   await update($, releases, () => [])
@@ -2068,8 +2050,6 @@ export const register: Register = on => {
         },
       },
     })
-    const storedView = await $.store.get('flightView')
-    if (storedView === 'lanes' || storedView === 'cards') await update($, flightView, () => storedView)
     const storedOwners = await $.store.get('owners')
     if (storedOwners && typeof storedOwners === 'object') await update($, owners, () => storedOwners as Record<string, Owner>)
     const storedSeen = await $.store.get('seen')
@@ -2109,7 +2089,22 @@ export const register: Register = on => {
     return { result: `Saved Command Control settings: ${JSON.stringify(next)}` }
   })
 
-  on('command.run', { command: COMMAND3 }, async ($, e) => ({ text: await openCommandControl($, e.args) }))
+  on('command.run', { command: COMMAND3 }, async ($, e) => {
+    const mode = e.args.trim().toLowerCase()
+    if (mode === 'demo' || mode === 'live') {
+      await update($, isDemo, () => mode === 'demo')
+      await update($, brief, () => null)
+      await update($, searchByView, () => ({}))
+      await update($, focusByView, () => ({}))
+      await update($, note, () => '')
+      await update($, standup, () => null)
+      await update($, edit, () => null)
+      await update($, draft, () => null)
+    }
+    await openBoard($, PANE3)
+
+    return { text: mode === 'demo' ? 'Command Control opened with demo data.' : 'Command Control opened.' }
+  })
 
   on('prompt.submit', async ($, e, next) => {
     if (popOutProposedAt === undefined || !DO_IT_HERE.test(e.text)) return next(e)
@@ -2394,6 +2389,30 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     )
   }
 
+  const doneButton = (key: string, ticket: string, issue: Jira | null | undefined) =>
+    issue &&
+    issue.category !== 'done' && (
+      <Button
+        key={key}
+        onPress={async () => {
+          if (armedId !== `done:${ticket}`) {
+            await update($, armed, () => `done:${ticket}`)
+
+            return
+          }
+          void closeTicket($, ticket, list.filter(row => ticketFor.get(row.id) === ticket), false, polled)
+        }}
+      >
+        <Text color="success" weight="semibold">
+          {pendingActions[`done:${ticket}`]
+            ? `Closing ${ticket}...`
+            : armedId === `done:${ticket}`
+              ? `Confirm: ${ticket} Done + archive its sessions`
+              : `Mark ${ticket} done`}
+        </Text>
+      </Button>
+    )
+
   const controls = (row: Row, showsTicketDone = true) => {
     const isBusy = isWorking(row, polled)
     const advice = advised.get(row.id)
@@ -2436,27 +2455,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               </Text>
             </Button>
           )}
-          {showsTicketDone && ticket && issue && issue.category !== 'done' && !isReview(row) && (
-            <Button
-              key={`${row.id}:ticket-done`}
-              onPress={async () => {
-                if (armedId !== `done:${ticket}`) {
-                  await update($, armed, () => `done:${ticket}`)
-
-                  return
-                }
-                void closeTicket($, ticket, list.filter(other => ticketFor.get(other.id) === ticket), false, polled)
-              }}
-            >
-              <Text color="success" weight="semibold">
-                {pendingActions[`done:${ticket}`]
-                  ? `Closing ${ticket}...`
-                  : armedId === `done:${ticket}`
-                    ? `Confirm: ${ticket} Done + archive its sessions`
-                    : `Mark ${ticket} done`}
-              </Text>
-            </Button>
-          )}
+          {showsTicketDone && ticket && !isReview(row) && doneButton(`${row.id}:ticket-done`, ticket, issue)}
           {!isBusy && (
             <Button
               key={`${row.id}:complete`}
@@ -2966,15 +2965,11 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
     type Ask = {
       key: string
-      icon: string
       color: Color
       title: string
       status: string
-      statusColor?: Color
-      isQuiet?: boolean
       href?: string
       age?: string
-      isStacked?: boolean
       action: RenderChildren
       row?: Row
       pr?: { repo: string; title: string; updatedAt?: string; author?: string }
@@ -3024,7 +3019,6 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       .filter(row => !rowWorking(row) && !advised.has(row.id) && (row.isWaiting === true || NEEDS.test(row.status)))
       .map(row => ({
           key: `now:${row.id}`,
-          icon: '◆',
           color: 'suggestion',
           title: labelOf(row),
           status: row.brief || firstSentence(row.status),
@@ -3054,15 +3048,13 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       const mark = marks[`${pr.repo}#${pr.number}`]
       const isAddressed = isHandled(mark, prSig(pr), polled)
       const options = picks[prKeyOf(pr)]
-      const [icon, color, status] = prCondition(pr)
+      const [, color, status] = prCondition(pr)
       const fix = (label: string, request: string, href = pr.url): Ask[] => [
         {
           key,
-          icon,
           color,
           title: name,
           status,
-          statusColor: color,
           href,
           pr,
           extra: options && (
@@ -3102,11 +3094,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       return [
         {
           key,
-          icon,
           color,
           title: name,
           status,
-          statusColor: color,
           href: pr.url,
           pr,
           action: (
@@ -3126,13 +3116,11 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
       return {
         key,
-        icon: '',
         color: 'success',
         title: `${ask.repo} #${ask.number}`,
         status: ask.title,
         href: ask.url,
         age: `${ask.author} · ${age(polled, ask.updatedAt)}`,
-        isStacked: true,
         pr: ask,
         action: reviewing?.link ? (
           <Button key={`${key}:open`} label="Open review" onPress={() => void openLink($, `${key}:open`, reviewing.title, reviewing.link ?? '')} />
@@ -3156,11 +3144,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
     const releaseAsks: Ask[] = queue.map(release => ({
       key: `now:release:${release.repo}`,
-      icon: '↑',
       color: 'merged',
       title: release.repo,
       status: `${release.pending.length} since ${release.tag}`,
-      isQuiet: true,
       action: isHandled(marks[`release:${release.repo}`], releaseSig(release), polled) ? (
         markStatus(`now:release:${release.repo}`, marks[`release:${release.repo}`])
       ) : (
@@ -3220,30 +3206,6 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       ...new Set(list.filter(row => polled - Date.parse(row.lastActivityAt) < 24 * HOUR).flatMap(row => ticketFor.get(row.id) ?? [])),
     ]
     const meetingTickets = upcoming ? (upcoming.tickets.length > 0 ? upcoming.tickets : STANDUP.test(upcoming.title) ? recentTickets : []) : []
-
-    const doneButton = (key: string, ticket: string, issue: Jira | null | undefined) =>
-      issue &&
-      issue.category !== 'done' && (
-        <Button
-          key={key}
-          onPress={async () => {
-            if (armedId !== `done:${ticket}`) {
-              await update($, armed, () => `done:${ticket}`)
-
-              return
-            }
-            void closeTicket($, ticket, list.filter(row => ticketFor.get(row.id) === ticket), false, polled)
-          }}
-        >
-          <Text color="success" weight="semibold">
-            {pendingActions[`done:${ticket}`]
-              ? `Closing ${ticket}...`
-              : armedId === `done:${ticket}`
-                ? `Confirm: ${ticket} Done + archive its sessions`
-                : `Mark ${ticket} done`}
-          </Text>
-        </Button>
-      )
 
     const groups: [SearchGroup, string][] = [
       ['sessions', 'Sessions'],
@@ -3463,7 +3425,6 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         ? undefined
         : {
             key: 'releases',
-            icon: '↑',
             color: 'merged',
             title: `${releaseAsks.length} service${releaseAsks.length === 1 ? '' : 's'} ready to release`,
             status: releaseAsks.map(ask => ask.title).join(', '),
@@ -3952,7 +3913,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         {!isWide && nextLine}
         {showDemo && (
           <Text key="demo" color="warning" size="footnote" wrap="wrap">
-            Demo data. The buttons won't act on anything. Run /cc2 live to switch back.
+            Demo data. The buttons won't act on anything. Run /cc live to switch back.
           </Text>
         )}
         {noteBar}
