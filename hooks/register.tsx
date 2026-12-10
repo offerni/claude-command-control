@@ -2184,6 +2184,7 @@ export const register: Register = on => {
 
 async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   const { Box, Text, Button, Input, Link, Markdown } = $.ui.resolve(e)
+  const sectionLabel = (text: string) => <Text color="subtle" size="caption" weight="semibold">{text.toUpperCase()}</Text>
   const maybeLink = (href: string | undefined, child: RenderChildren) => (href ? <Link href={href}>{child}</Link> : child)
   const list = await read($, rows)
   const ideas = await read($, titleIdeas)
@@ -2393,7 +2394,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     )
   }
 
-  const controls = (row: Row) => {
+  const controls = (row: Row, showsTicketDone = true) => {
     const isBusy = isWorking(row, polled)
     const advice = advised.get(row.id)
     const ticket = ticketFor.get(row.id)
@@ -2435,7 +2436,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               </Text>
             </Button>
           )}
-          {ticket && issue && issue.category !== 'done' && !isReview(row) && (
+          {showsTicketDone && ticket && issue && issue.category !== 'done' && !isReview(row) && (
             <Button
               key={`${row.id}:ticket-done`}
               onPress={async () => {
@@ -2673,9 +2674,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   const peak = meter ? Math.max(0, ...meter.windows.map(window => window.percentUsed)) : 0
 
   const usagePanel = meter && !isCollapsed && (
-    <Box key="usage" flexDirection="column" gap="xs" borderStyle="round" borderColor="subtle" paddingX={1} paddingY="xs">
+    <Box key="usage" flexDirection="column" gap="xs" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1} paddingY="xs">
       <Box gap="sm" alignItems="center" justifyContent="space-between">
-        <Text weight="semibold" size="footnote" wrap="truncate-end">Claude usage</Text>
+        {sectionLabel('Claude usage')}
         <Button key="usage:toggle" label="Hide" dimColor onPress={() => update($, isUsageCollapsed, () => true)} />
       </Box>
       {meter.windows.map(window => (
@@ -2760,8 +2761,8 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   )
 
   const standupBox = summary !== null && (
-    <Box key="standup:box" flexDirection="column" gap="xs" borderStyle="round" borderColor="suggestion" paddingX={1} paddingY="xs">
-      <Text weight="semibold" size="footnote">Standup draft (last 24h)</Text>
+    <Box key="standup:box" flexDirection="column" gap="xs" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1} paddingY="xs">
+      {sectionLabel('Standup draft · last 24h')}
       <Text size="footnote" wrap="wrap">{summary}</Text>
       <Box gap="xs">
         <Button
@@ -2783,7 +2784,8 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
   const draftBox =
     pending && (
-      <Box key="new:confirm" flexDirection="column" gap="xs" borderStyle="round" borderColor="suggestion" paddingX={1} paddingY="xs">
+      <Box key="new:confirm" flexDirection="column" gap="xs" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1} paddingY="xs">
+        {sectionLabel('New session')}
         <Text weight="semibold">{pending.key}{pending.summary ? `: ${pending.summary}` : cfg.tickets ? ' (not found)' : ''}</Text>
         <Box gap="xs" flexWrap="wrap">
           {cfg.commands?.ticket && (
@@ -3328,7 +3330,10 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
               return (
                 <Box key={`search:${kind}`} width={searchCol} flexShrink={0} flexDirection="column" gap="xs">
-                  <Text weight="semibold">{`${title} · ${hits.length}`}</Text>
+                  <Box gap="sm">
+                    {sectionLabel(title)}
+                    <Text dimColor size="caption">{String(hits.length)}</Text>
+                  </Box>
                   {hits.length === 0 ? <Text dimColor size="footnote">Nothing</Text> : hits.slice(0, 6).map(hitLine)}
                 </Box>
               )
@@ -3340,7 +3345,10 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
             return hits.length === 0 ? null : (
               <Box key={`search:${kind}`} flexDirection="column" gap="xs">
-                <Text color="inactive" size="caption">{`${title} · ${hits.length}`}</Text>
+                <Box gap="sm">
+                  {sectionLabel(title)}
+                  <Text dimColor size="caption">{String(hits.length)}</Text>
+                </Box>
                 {hits.slice(0, 6).map(hitLine)}
               </Box>
             )
@@ -3384,9 +3392,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     }
 
     const briefBox = briefText !== null && (
-      <Box key="brief:box" flexDirection="column" gap="xs" borderStyle="round" borderColor="suggestion" paddingX={1} paddingY="xs" width={isWide ? 100 : undefined}>
+      <Box key="brief:box" flexDirection="column" gap="xs" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1} paddingY="xs" width={isWide ? 100 : undefined}>
         <Box gap="sm" alignItems="center" justifyContent="space-between">
-          <Text weight="semibold" size="footnote">Brief</Text>
+          {sectionLabel('Brief')}
           <Button key="brief:close" label="Close" dimColor onPress={() => update($, brief, () => null)} />
         </Box>
         <Markdown text={briefText} />
@@ -3626,7 +3634,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       )
     }
 
-    const sessionRow = (row: Row) => {
+    const sessionRow = (row: Row, isUnderTicket = false) => {
       const openKey = `${viewPrefix}cc:session:${row.id}`
       const isShown = opened.includes(openKey)
       const state = stateOf(row)
@@ -3654,7 +3662,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           {isShown && (
             <Box key={`cc:session:${row.id}:more`} flexDirection="column" gap="xs" marginLeft={2}>
               {facts(row, `cc:session:${row.id}:facts`)}
-              {controls(row).filter((_, index) => index !== 2 || replying?.row?.id !== row.id)}
+              {controls(row, !isUnderTicket).filter((_, index) => index !== 2 || replying?.row?.id !== row.id)}
               {ticket && (
                 <Button key={`cc:session:${row.id}:unrelated`} label="Not related to this ticket" dimColor onPress={() => void markUnrelated($, row, ticket)} />
               )}
@@ -3672,7 +3680,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
       return (
         <Box key={`cc:detail:${work.key}`} flexDirection="column" gap="sm" marginLeft={isWide ? 0 : 2}>
-          {work.rows.length === 0 ? <Text dimColor size="footnote">No session yet.</Text> : work.rows.map(sessionRow)}
+          {work.rows.length === 0 ? <Text dimColor size="footnote">No session yet.</Text> : work.rows.map(row => sessionRow(row, true))}
           {work.prs.map(pr => prLine(work.key, pr))}
           {unreleased.map(release => (
             <Button
@@ -3931,8 +3939,8 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           />,
         ),
       staleAsks.length > 0 && fold('cc:sec:stale', 'Idle 30+ days', staleAsks.length, false, () => staleAsks.map(needRow)),
-      loose.length > 0 && fold('cc:sec:loose', 'Loose sessions', loose.length, false, () => loose.map(sessionRow)),
-      closeRows.length > 0 && fold('cc:sec:close', 'Clean up', closeRows.length, false, () => closeRows.map(sessionRow), bulkButton(closeRows)),
+      loose.length > 0 && fold('cc:sec:loose', 'Loose sessions', loose.length, false, () => loose.map(row => sessionRow(row))),
+      closeRows.length > 0 && fold('cc:sec:close', 'Clean up', closeRows.length, false, () => closeRows.map(row => sessionRow(row)), bulkButton(closeRows)),
     ]
 
     return (

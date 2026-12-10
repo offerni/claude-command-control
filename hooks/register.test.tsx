@@ -1416,6 +1416,11 @@ test('cc groups work by ticket with its stage and opens a ticket in place', asyn
   expect((await ui.find({ key: 'cc:session:local_a:open' }))?.text).toBe('▸ Invoice export endpoint')
   expect((await ui.find({ type: 'Text', text: /^billing · / }))?.text).toBe('billing · CI failing')
 
+  await ui.press({ key: 'cc:session:local_a:open' })
+  expect(await ui.find({ key: 'local_a:message' })).toBeDefined()
+  expect(await ui.find({ key: 'local_a:ticket-done' })).toBeUndefined()
+  expect((await ui.find({ key: 'cc:done:ABC-210' }))?.text).toBe('Mark ABC-210 done')
+
   await ui.press({ key: 'cc:flight:ABC-210:open' })
   expect(await ui.find({ key: 'cc:detail:ABC-210' })).toBeUndefined()
   await ui.unmount()
@@ -1760,12 +1765,8 @@ test('cc search groups sessions, tickets, PRs and docs, and a ticket hit opens t
 
   await ui.press({ key: 'cc:find' })
   await ui.input({ key: 'cc:search', text: 'invoice', kind: 'submit' })
-  expect(await texts(ui, /^(Sessions|Tickets|Pull requests|Slack, Confluence, meetings) · \d+$/)).toEqual([
-    'Sessions · 2',
-    'Tickets · 1',
-    'Pull requests · 1',
-    'Slack, Confluence, meetings · 1',
-  ])
+  expect(await keysStarting(ui, 'search:')).toEqual(['search:results', 'search:sessions', 'search:tickets', 'search:prs', 'search:docs'])
+  expect(await texts(ui, /^(SESSIONS|TICKETS|PULL REQUESTS|SLACK, CONFLUENCE, MEETINGS)$/)).toEqual(['SESSIONS', 'TICKETS', 'PULL REQUESTS', 'SLACK, CONFLUENCE, MEETINGS'])
   expect(await ui.find({ key: 'hit:session:local_z:open' })).toBeDefined()
   await ui.press({ key: 'hit:session:local_z:open' })
   expect(w.launched).toEqual(['claude://claude.ai/epitaxy/local_z'])
