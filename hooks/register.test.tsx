@@ -1449,7 +1449,7 @@ test('cc shows what changed since you looked, briefs it, and clears it on Mark a
   }
   await ui.press({ key: 'refresh' })
   expect((await ui.find({ type: 'Text', text: /^Since you looked/ }))?.text).toBe('Since you looked · now')
-  expect((await ui.find({ type: 'Text', text: /approved$/ }))?.text).toBe('billing #350 approved')
+  expect((await ui.find({ type: 'Text', text: /approved$/ }))?.text).toBe('Invoice export endpoint approved')
 
   await ui.press({ key: 'brief' })
   expect((await ui.find({ type: 'Markdown' }))?.props.text).toBe(
@@ -1528,7 +1528,7 @@ test('with ownerOnly, cc leaves out pull requests and review requests from repos
   expect(await ui.find({ key: 'now:gadgets#12:fix' })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /^Reviews asked/ }))?.text).toBe('Reviews asked of you · 1')
   expect(await ui.find({ key: 'ask:cli#61:review' })).toBeUndefined()
-  expect((w.stored.band as { items: string[] }).items.filter(item => /#(350|12) /.test(item))).toEqual(['billing #350 CI failing'])
+  expect((w.stored.band as { items: string[] }).items.filter(item => item.endsWith('CI failing'))).toEqual(['Invoice export endpoint: CI failing'])
 
   await ui.input({ key: 'cc:search', text: '#12', kind: 'submit' })
   expect(await texts(ui, /gadgets #12/)).toEqual([])
@@ -1546,7 +1546,7 @@ test('with ownerOnly, Since you looked leaves out changes on other owners\' pull
 
   w.prs = { data: { viewer: { ...PRS.data.viewer, open: { nodes: withElsewhere('APPROVED') } } } }
   await ui.press({ key: 'refresh' })
-  expect(await texts(ui, /approved$/)).toEqual(['billing #350 approved'])
+  expect(await texts(ui, /approved$/)).toEqual(['Invoice export endpoint approved'])
   await ui.unmount()
 })
 
@@ -1805,7 +1805,7 @@ test('cc shows the next meeting with the tickets it covers, skipping declined on
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
-  expect((await ui.find({ type: 'Text', text: /standup/ }))?.text).toBe('16:10 Daily standup · in 25m · ABC-210, ABC-240')
+  expect((await ui.find({ type: 'Text', text: /standup/ }))?.text).toBe('16:10 Daily standup · in 25m · ABC-210 Summary of ABC-210, ABC-240 Summary of ABC-240')
   expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toContain('https://zoom.us/j/1')
   await ui.unmount()
 })
@@ -1824,7 +1824,7 @@ test('the band above the prompt shows what needs you in any session and opens cc
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
   expect((await band.find({ type: 'Text', text: /need you$/ }))?.text).toBe('◆ 1 need you')
-  expect((await band.find({ type: 'Text', text: /CI failing/ }))?.text).toBe('billing #350 CI failing')
+  expect((await band.find({ type: 'Text', text: /CI failing/ }))?.text).toBe('Invoice export endpoint: CI failing')
 
   await band.press({ key: 'band:open' })
   expect(w.opened).toEqual(['session-board', 'command-control'])
@@ -2331,7 +2331,7 @@ test('/cc2 lists everything that needs you in one list, worst first, with releas
     'v2:need:now:reports#57',
     'v2:need:releases',
   ])
-  expect((await ui.find({ key: 'v2:need:releases:open' }))?.text).toBe('2 services ready to release')
+  expect((await ui.find({ key: 'v2:need:releases:open' }))?.text).toBe('▸ 2 services ready to release')
   expect(await keysStarting(ui, 'v2:flight:')).toEqual(['v2:flight:ABC-142', 'v2:flight:ABC-131', 'v2:flight:ABC-139', 'v2:flight:ABC-120'])
   expect((await ui.find({ key: 'v2:stage:ABC-131' }))?.text).toBe('●●●● Merge')
   expect(w.stored.ccLayout).toBe('calm')
@@ -2496,5 +2496,49 @@ test('/cc goes back to the classic layout after /cc2', async ($, on) => {
   expect(w.stored.ccLayout).toBe('classic')
   expect(await keysStarting(ui, 'v2:')).toEqual([])
   expect((await ui.find({ key: 'work:ABC-142:open' }))?.text).toBe('ABC-142')
+  await ui.unmount()
+})
+
+test('/cc2 names pull requests by their title, never by their number', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_WIDE)
+  await ui.press({ key: 'v2:card:ABC-142:open' })
+  const shown = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map(node => node.text ?? '')
+
+  expect((await ui.find({ key: 'v2:need:now:billing#88:open' }))?.text).toBe('▸ CSV export for invoices')
+  expect((await ui.find({ key: 'v2:need:ask:shared#34:open' }))?.text).toBe('▸ Retry helper for HTTP clients')
+  expect(shown.filter(text => /#\d/.test(text))).toEqual([])
+  await ui.unmount()
+})
+
+test('/cc2 marks every row that opens with an arrow that turns once it is open', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect((await ui.find({ key: 'v2:need:now:demo_1:open' }))?.text).toMatch(/^▸ /)
+  expect((await ui.find({ key: 'v2:flight:ABC-142:open' }))?.text).toMatch(/^▸ /)
+
+  await ui.press({ key: 'v2:need:now:demo_1:open' })
+  expect((await ui.find({ key: 'v2:need:now:demo_1:open' }))?.text).toMatch(/^▾ /)
+  await ui.unmount()
+})
+
+test('/cc2 starts a session from a ticket key typed in search, without a box of its own', async ($, on) => {
+  const w = engine(on)
+  await $.command.run(CC2)
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await ui.findAll({ type: 'Input' })).toEqual([])
+
+  await ui.press({ key: 'v2:search' })
+  await ui.input({ key: 'cc:search', text: 'ABC-240' })
+  await w.clock?.settle()
+  await ui.press({ key: 'hit:ticket:ABC-240:start' })
+  expect((await ui.find({ key: 'new:explore' }))?.text).toBe('Start and read the ticket')
   await ui.unmount()
 })

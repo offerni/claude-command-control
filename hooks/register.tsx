@@ -63,7 +63,7 @@ const isHidden = (title: string) =>
   DEDICATED.test(title.trim()) || (cfg.hide ?? []).some(hidden => hidden.trim().toLowerCase() === title.trim().toLowerCase())
 const FETCHER_STALE_MS = 45_000
 
-const PR_QUERY = `query { viewer { open: pullRequests(states: OPEN, first: 40, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title url headRefName state isDraft mergeable reviewDecision repository { name owner { login } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } reviewThreads(first: 100) { nodes { isResolved } } } } recent: pullRequests(states: [MERGED, CLOSED], first: 40, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title url headRefName state repository { name owner { login } } } } } }`
+const PR_QUERY = `query { viewer { open: pullRequests(states: OPEN, first: 40, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title url updatedAt headRefName state isDraft mergeable reviewDecision repository { name owner { login } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } reviewThreads(first: 100) { nodes { isResolved } } } } recent: pullRequests(states: [MERGED, CLOSED], first: 40, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title url headRefName state repository { name owner { login } } } } } }`
 
 const releaseQuery = (owner: string, repos: string[]) =>
   `query { ${repos
@@ -270,6 +270,7 @@ type PrNode = {
   number: number
   title: string
   url: string
+  updatedAt?: string
   headRefName: string
   state: string
   isDraft?: boolean
@@ -609,6 +610,8 @@ function checksOf(rollup: Rollup | null | undefined) {
   return { ci: failing.length > 0 ? 'FAILURE' : isPending ? 'PENDING' : 'SUCCESS', failing }
 }
 
+const prName = (pr: { repo: string; title: string }) => pr.title.replace(TITLE_KEY, '').trim() || pr.repo
+
 const checkNames = (names: string[]) => [...new Set(names.map(name => name.split('/')[0]))].join(', ')
 
 async function refreshPrs($: EngineInterface) {
@@ -621,6 +624,7 @@ async function refreshPrs($: EngineInterface) {
       number: node.number,
       title: node.title,
       url: node.url,
+      updatedAt: node.updatedAt,
       headRefName: node.headRefName,
       state: node.state,
       ...checksOf(node.commits?.nodes[0]?.commit.statusCheckRollup),
@@ -720,7 +724,7 @@ function signatures(list: Row[], all: Pr[], queue: Release[], issues: Record<str
 function prChange(key: string, pr: Pr, before: string, after: string): Change[] {
   const [state, ci, review, threads] = after.split('|')
   const [, ciBefore, reviewBefore, threadsBefore] = before.split('|')
-  const name = `${pr.repo} #${pr.number}`
+  const name = prName(pr)
   if (state === 'MERGED') return [{ key, icon: '↑', color: 'merged', text: `${name} merged` }]
   if (state === 'CLOSED') return [{ key, icon: '✕', color: 'subtle', text: `${name} closed` }]
   if (ci !== ciBefore && (ci === 'FAILURE' || ci === 'ERROR')) return [{ key, icon: '✕', color: 'error', text: `${name} CI failed` }]
@@ -734,7 +738,7 @@ function prChange(key: string, pr: Pr, before: string, after: string): Change[] 
   return []
 }
 
-function changesSince(looked: Exclude<Seen, null>, now: Record<string, string>, list: Row[], all: Pr[]): Change[] {
+function changesSince(looked: Exclude<Seen, null>, now: Record<string, string>, list: Row[], all: Pr[], issues: Record<string, Jira | null>): Change[] {
   const titles = new Map(list.map(row => [`row:${row.id}`, row.title]))
   const pulls = new Map(all.map(pr => [`pr:${pr.repo}#${pr.number}`, pr]))
 
@@ -749,7 +753,7 @@ function changesSince(looked: Exclude<Seen, null>, now: Record<string, string>, 
 
       return before === 'working' ? [{ key, icon: '○', color: 'subtle', text: `${titles.get(key)} finished` }] : []
     }
-    if (key.startsWith('jira:')) return [{ key, icon: '→', color: 'suggestion', text: `${key.slice('jira:'.length)} moved to ${after}` }]
+    if (key.startsWith('jira:')) return [{ key, icon: '→', color: 'suggestion', text: `${[key.slice('jira:'.length), issues[key.slice('jira:'.length)]?.summary].filter(Boolean).join(' ')} moved to ${after}` }]
     const pr = pulls.get(key)
 
     return pr ? prChange(key, pr, before, after) : []
@@ -768,8 +772,8 @@ async function publishBand($: EngineInterface, fresh: Row[], all: Pr[], now: num
     ...fresh.filter(row => row.isWaiting && !isWorking(row, now)).map(row => `${row.title}: ${row.brief || 'waiting on you'}`),
     ...listed
       .filter(pr => pr.state === 'OPEN' && (pr.ci === 'FAILURE' || pr.ci === 'ERROR'))
-      .map(pr => `${pr.repo} #${pr.number} ${checkNames(pr.failing) || 'CI'} failing`),
-    ...listed.filter(pr => pr.state === 'OPEN' && isReady(pr)).map(pr => `${pr.repo} #${pr.number} ready to merge`),
+      .map(pr => `${prName(pr)}: ${checkNames(pr.failing) || 'CI'} failing`),
+    ...listed.filter(pr => pr.state === 'OPEN' && isReady(pr)).map(pr => `${prName(pr)}: ready to merge`),
   ]
   await $.store.set('band', { at: now, items })
 }
@@ -819,7 +823,7 @@ async function searchPrs($: EngineInterface, query: string): Promise<SearchHit[]
   if (number) {
     return (await read($, prs))
       .filter(pr => pr.number === Number(number) && isListed(pr))
-      .map(pr => ({ group: 'prs', key: `pr:${pr.repo}#${pr.number}`, title: `${pr.repo} #${pr.number} ${pr.title}`, detail: pr.state.toLowerCase(), href: pr.url }))
+      .map(pr => ({ group: 'prs', key: `pr:${pr.repo}#${pr.number}`, title: prName(pr), detail: `${pr.repo} · ${pr.state.toLowerCase()}`, href: pr.url }))
   }
   const found: FoundPr[] = JSON.parse(
     await gh($, [
@@ -840,8 +844,8 @@ async function searchPrs($: EngineInterface, query: string): Promise<SearchHit[]
   return found.map(node => ({
     group: 'prs',
     key: `pr:${node.repository.name}#${node.number}`,
-    title: `${node.repository.name} #${node.number} ${node.title}`,
-    detail: `${node.state.toLowerCase()} · ${node.author.login}`,
+    title: prName({ repo: node.repository.name, title: node.title }),
+    detail: `${node.repository.name} · ${node.state.toLowerCase()} · ${node.author.login}`,
     href: node.url,
   }))
 }
@@ -1095,6 +1099,7 @@ function demoSnapshot(now: number): Snapshot {
     isDraft: false,
     openThreads: 0,
     failing: [],
+    updatedAt: ago(90),
     ...extra,
   })
 
@@ -2792,13 +2797,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     </Box>
   )
 
-  const newSession = [
-    <Input
-      key="new:ticket"
-      placeholder="New session from a ticket: ABC-123"
-      submitLabel="look up"
-      onSubmit={value => draftFromTicket($, value)}
-    />,
+  const draftBox =
     pending && (
       <Box key="new:confirm" flexDirection="column" gap="xs" borderStyle="round" borderColor="suggestion" paddingX={1} paddingY="xs">
         <Text weight="semibold">{pending.key}{pending.summary ? `: ${pending.summary}` : cfg.tickets ? ' (not found)' : ''}</Text>
@@ -2815,7 +2814,15 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           <Button key="new:cancel" label="Cancel" dimColor onPress={() => update($, draft, () => null)} />
         </Box>
       </Box>
-    ),
+    )
+  const newSession = [
+    <Input
+      key="new:ticket"
+      placeholder="New session from a ticket: ABC-123"
+      submitLabel="look up"
+      onSubmit={value => draftFromTicket($, value)}
+    />,
+    draftBox,
   ]
 
   const stateOf = (row: Row) => (rowWorking(row) ? 'working' : rowNeeds(row) ? 'needs' : advised.has(row.id) ? 'close' : 'idle')
@@ -2856,14 +2863,12 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         ))}
         {pr && field('PR', (
           <Box gap="sm" alignItems="center">
-            <Box flexShrink={0}>
+            <Box flexShrink={1} minWidth={0}>
               <Link href={pr.url}>
-                <Text color="success" underline>{`${pr.repo} #${pr.number}`}</Text>
+                <Text color="success" underline wrap="truncate-end">{prName(pr)}</Text>
               </Link>
             </Box>
-            <Box flexShrink={1} minWidth={0}>
-              <Text wrap="truncate-end">{pr.title.replace(TITLE_KEY, '')}</Text>
-            </Box>
+            <Text color="subtle" size="footnote">{pr.repo}</Text>
           </Box>
         ))}
         {unreleased && field('Release', (
@@ -2986,6 +2991,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       isStacked?: boolean
       action: RenderChildren
       row?: Row
+      pr?: { repo: string; title: string; updatedAt?: string; author?: string }
       extra?: RenderChildren
     }
     type Work = { key: string; issue: Jira | null | undefined; rows: Row[]; prs: Pr[]; stage: number }
@@ -3087,6 +3093,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           status,
           statusColor: color,
           href,
+          pr,
           extra: options && (
             <Box key={`${key}:owners`} flexDirection="column" gap="xs">
               <Text color="subtle" size="caption">{options.length === 0 ? 'No conversation mentions this PR.' : 'Which conversation owns it?'}</Text>
@@ -3130,6 +3137,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           status,
           statusColor: color,
           href: pr.url,
+          pr,
           action: (
             <Box key={`${key}:merge`}>
               <Link href={pr.url}>
@@ -3154,6 +3162,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         href: ask.url,
         age: `${ask.author} · ${age(polled, ask.updatedAt)}`,
         isStacked: true,
+        pr: ask,
         action: reviewing?.link ? (
           <Button key={`${key}:open`} label="Open review" onPress={() => void openLink($, `${key}:open`, reviewing.title, reviewing.link ?? '')} />
         ) : (
@@ -3230,7 +3239,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     const doneWorks = works.filter(work => work.stage >= 5)
 
     const current = signatures(list, open, queue, issues, polled)
-    const changes = looked && !(await read($, isDemo)) ? changesSince(looked, current, list, open) : []
+    const changes = looked && !(await read($, isDemo)) ? changesSince(looked, current, list, open, issues) : []
     const changed = new Set(changes.map(change => change.key))
 
     const upcoming = agenda.find(meeting => Date.parse(meeting.end) > polled)
@@ -3846,7 +3855,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
           return url ? [`- ${key}${ticketRefs[key] ? ` "${ticketRefs[key]}"` : ''}: ${url}`] : []
         }),
-        ...pullRefs.filter(ref => body.includes(ref.name)).map(ref => `- ${ref.name} "${ref.title}": ${ref.url}`),
+        ...pullRefs.filter(ref => body.includes(ref.name) || body.includes(ref.title)).map(ref => `- ${ref.name} "${ref.title}": ${ref.url}`),
       ]
 
       return links.length > 0 ? `${body}\nLinks:\n${links.join('\n')}` : body
@@ -3863,7 +3872,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     )
 
     const nextText = upcoming
-      ? `${/T(\d\d:\d\d)/.exec(upcoming.start)?.[1] ?? ''} ${upcoming.title} · ${when}${meetingTickets.length > 0 ? ` · ${meetingTickets.join(', ')}` : ''}`
+      ? `${/T(\d\d:\d\d)/.exec(upcoming.start)?.[1] ?? ''} ${upcoming.title} · ${when}${meetingTickets.length > 0 ? ` · ${meetingTickets.map(key => [key, issues[key]?.summary].filter(Boolean).join(' ')).join(', ')}` : ''}`
       : ''
     const nextLine = upcoming && (
       <Box key="next" gap="sm" alignItems="center" flexShrink={1} minWidth={0}>
@@ -3914,7 +3923,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     const searchInput = (
       <Input
         key="cc:search"
-        placeholder="Search sessions, tickets, PRs, Slack, docs"
+        placeholder={isCalm ? 'Search, or a ticket key like ABC-123 to start a session' : 'Search sessions, tickets, PRs, Slack, docs'}
         value={found?.query ?? ''}
         submitLabel="search"
         onSubmit={value => void runSearch($, value, viewId)}
@@ -4065,9 +4074,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     ]
 
     if (isCalm) {
-      const leftCells = 46
+      const leftCells = Math.min(64, Math.max(46, Math.floor(usable * 0.36)))
       const rightCells = usable - leftCells - 3
-      const rowCells = (isWide ? leftCells : columns) - 12
+      const rowCells = (isWide ? leftCells : columns) - 14
       const isDesktop = e.surface === 'desktop'
 
       const mainAsks = [
@@ -4091,19 +4100,23 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       const replying = sessionAsks.find(ask => ask.row && editing?.kind === 'message' && editing.id === `${viewPrefix}${ask.row.id}`)
       const picked = replying?.key ?? focused
 
-      const askLook = (ask: Ask): { tone: string; title: string; sub: string } => {
-        if (ask.row) {
-          return {
-            tone: DUSK.attn,
-            title: ask.row.title.replace(TITLE_KEY, ''),
-            sub: [ticketFor.get(ask.row.id), ask.status].filter(Boolean).join(' · '),
-          }
-        }
-        if (ask.key.startsWith('ask:')) return { tone: DUSK.accent, title: ask.status, sub: `${ask.title} · ${ask.age ?? ''}` }
-        if (ask.key === 'releases') return { tone: DUSK.ship, title: ask.title, sub: ask.status }
+      const askLook = (ask: Ask): { tone: string; title: string; sub: string; when?: string | undefined } => {
+        if (ask.row) return { tone: DUSK.attn, title: ask.row.title.replace(TITLE_KEY, ''), sub: ask.status, when: ask.age }
+        if (ask.key === 'releases' || !ask.pr) return { tone: DUSK.ship, title: ask.title, sub: ask.status }
+        const when = ask.pr.updatedAt && age(polled, ask.pr.updatedAt)
+        if (ask.pr.author) return { tone: DUSK.accent, title: prName(ask.pr), sub: `${ask.pr.repo} · review asked by ${ask.pr.author}`, when }
 
-        return { tone: DUSK_OF[ask.color] ?? 'inactive', title: `${ask.status.charAt(0).toUpperCase()}${ask.status.slice(1)}`, sub: ask.title }
+        return { tone: DUSK_OF[ask.color] ?? 'inactive', title: prName(ask.pr), sub: `${ask.pr.repo} · ${ask.status}`, when }
       }
+      const subLine = (text: string) => (
+        <Box paddingLeft={isDesktop ? 3 : 2} minWidth={0}>
+          <Text color="subtle" size="footnote" wrap="truncate-end">{text}</Text>
+        </Box>
+      )
+      const opener = (isOpen: boolean, text: string) => [
+        <Text key="chevron" color="subtle">{isOpen ? '▾ ' : '▸ '}</Text>,
+        <Text key="title" weight={isOpen ? 'semibold' : 'medium'}>{text}</Text>,
+      ]
       const workLook = (work: Work): { tone: string; note: string } => {
         if (work.rows.some(rowNeeds)) return { tone: DUSK.attn, note: 'needs you' }
         if (work.rows.some(rowWorking)) return { tone: DUSK.info, note: 'working' }
@@ -4166,10 +4179,15 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         <Box key={`v2:need:${ask.key}:detail`} flexDirection="column" gap="xs" marginLeft={isWide ? 0 : 2}>
           {ask.key === 'releases'
             ? releaseAsks.map(release => (
-                <Box key={`v2:release:${release.key}`} gap="sm" alignItems="center">
-                  <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                    <Text>{release.title}</Text>
-                    <Text color="subtle" size="footnote">{`  ${release.status}`}</Text>
+                <Box key={`v2:release:${release.key}`} gap="sm" alignItems="flex-start">
+                  <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                    <Box>
+                      <Text>{release.title}</Text>
+                      <Text color="subtle" size="footnote">{`  ${release.status}`}</Text>
+                    </Box>
+                    <Text color="subtle" size="footnote" wrap="truncate-end">
+                      {(queue.find(item => `now:release:${item.repo}` === release.key)?.pending ?? []).map(merged => merged.title.replace(TITLE_KEY, '')).join(' · ')}
+                    </Text>
                   </Box>
                   {release.action}
                 </Box>
@@ -4194,7 +4212,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         const rowKey = `v2:need:${ask.key}`
         const openKey = `${viewPrefix}${rowKey}`
         const isOpen = isWide ? picked === ask.key : opened.includes(openKey) || replying?.key === ask.key
-        const { tone, title, sub } = askLook(ask)
+        const { tone, title, sub, when } = askLook(ask)
 
         return (
           <Box key={rowKey} flexDirection="column" gap="xs">
@@ -4208,11 +4226,11 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
                     isWide ? setFocus(picked === ask.key ? null : ask.key) : update($, expanded, current => toggleIn(current, openKey))
                   }
                 >
-                  <Text weight={isOpen ? 'semibold' : 'medium'}>{fitCells(title, rowCells)}</Text>
+                  {opener(isOpen, fitCells(title, rowCells))}
                 </Button>
-                {sub !== '' && <Text color="subtle" size="footnote" wrap="truncate-end">{sub}</Text>}
+                {sub !== '' && subLine(sub)}
               </Box>
-              {ask.age && !ask.isStacked && <Text dimColor size="caption">{shortAge(ask.age)}</Text>}
+              {when && <Text dimColor size="caption">{shortAge(when)}</Text>}
               {!isOpen && ask.action && (
                 <Box gap="xs" flexShrink={0} display={isDesktop ? 'none' : undefined} hover={isDesktop ? { display: 'flex' } : undefined}>
                   {ask.action}
@@ -4231,13 +4249,13 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         return (
           <Box key={`v2:pr:${workKey}:${pr.repo}#${pr.number}`} gap="sm" alignItems="center">
             <Text color={DUSK_OF[color] ?? 'inactive'}>●</Text>
-            <Box flexShrink={0}>
+            <Box flexShrink={1} minWidth={0}>
               <Link href={pr.url}>
-                <Text underline>{`${pr.repo} #${pr.number}`}</Text>
+                <Text underline wrap="truncate-end">{`${prName(pr)} ↗`}</Text>
               </Link>
             </Box>
-            <Box flexShrink={1} minWidth={0}>
-              <Text color="subtle" size="footnote" wrap="truncate-end">{`${text} · ${pr.title.replace(TITLE_KEY, '')}`}</Text>
+            <Box flexShrink={0}>
+              <Text color="subtle" size="footnote">{`${pr.repo} · ${text}`}</Text>
             </Box>
           </Box>
         )
@@ -4262,9 +4280,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               <Text color={tone}>●</Text>
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                 <Button key={`v2:session:${row.id}:open`} plain onPress={() => update($, expanded, current => toggleIn(current, openKey))}>
-                  <Text weight="medium">{fitCells(row.title, (isWide ? rightCells : columns) - 14)}</Text>
+                  {opener(isShown, fitCells(row.title, (isWide ? rightCells : columns) - 16))}
                 </Button>
-                {gist !== '' && <Text color="subtle" size="footnote" wrap="truncate-end">{gist}</Text>}
+                {gist !== '' && subLine(gist)}
               </Box>
               <Text dimColor size="caption">{shortAge(age(polled, row.lastActivityAt))}</Text>
             </Box>
@@ -4334,9 +4352,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
                   plain
                   onPress={() => (focused === work.key ? setFocus(null) : update($, expanded, current => toggleIn(current, openKey)))}
                 >
-                  <Text weight={isOpen ? 'semibold' : 'medium'}>{fitCells(workTitle(work), columns - 26)}</Text>
+                  {opener(isOpen, fitCells(workTitle(work), columns - 28))}
                 </Button>
-                <Text color="subtle" size="footnote" wrap="truncate-end">{`${work.key} · ${note}`}</Text>
+                {subLine(`${work.key} · ${note}`)}
               </Box>
               {stageDots(work.key, work.stage)}
             </Box>
@@ -4365,7 +4383,6 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
             borderColor={isPicked ? DUSK.accent : 'subtle'}
             borderDimColor={!isPicked}
             paddingX={1}
-            height={6}
           >
             <Box gap="sm" alignItems="center">
               <Text color={workLook(work).tone}>●</Text>
@@ -4384,7 +4401,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
             ))}
             {firstPull && (
               <Text color="subtle" size="caption" wrap="truncate-end">
-                {`${firstPull.repo} #${firstPull.number} · ${prCondition(firstPull)[2]}${openPulls.length > 1 ? ` +${openPulls.length - 1}` : ''}`}
+                {`${firstPull.repo} · ${prCondition(firstPull)[2]}${openPulls.length > 1 ? ` · ${openPulls.length} PRs` : ''}`}
               </Text>
             )}
           </Box>
@@ -4449,9 +4466,10 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
             <Text key="v2:loading" dimColor>Loading...</Text>
           ) : (
             <Box key="v2:pills" gap="md" alignItems="center" flexWrap="wrap" flexShrink={1}>
-              {pill('v2:pill:needs', DUSK.attn, needItems.length, 'need you')}
-              {pill('v2:pill:working', DUSK.info, workingRows.length, 'working')}
-              {pill('v2:pill:flight', DUSK.accent, works.length, 'in flight')}
+              {needItems.length > 0 && pill('v2:pill:needs', DUSK.attn, needItems.length, 'need you')}
+              {workingRows.length > 0 && pill('v2:pill:working', DUSK.info, workingRows.length, 'working')}
+              {works.length > 0 && pill('v2:pill:flight', DUSK.accent, works.length, 'in flight')}
+              {needItems.length + workingRows.length + works.length === 0 && <Text color="subtle">All clear</Text>}
             </Box>
           )}
           <Box flexGrow={1} />
@@ -4461,7 +4479,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               <Text color="subtle">{`◔ ${peak}%`}</Text>
             </Button>
           )}
-          <Button key="v2:search" label="⌕" plain dimColor={!isSearchOut} onPress={() => update($, expanded, current => toggleIn(current, searchKey))} />
+          <Button key="v2:search" label="Search" plain dimColor={!isSearchOut} onPress={() => update($, expanded, current => toggleIn(current, searchKey))} />
           <Button key="v2:menu" label="⋯" plain dimColor={!isMenuOpen} onPress={() => update($, expanded, current => toggleIn(current, menuKey))} />
         </Box>
       )
@@ -4475,6 +4493,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           )}
           {cfg.commands?.services && <Button key="goto:services" label="Local services" dimColor onPress={() => void showServices($)} />}
           {refreshButton}
+          <Text dimColor size="caption">Refreshes every {POLL_MS / 1000}s · newest 25 sessions</Text>
         </Box>
       )
 
@@ -4536,6 +4555,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           {calmHeader}
           {menu}
           {isSearchOut && searchInput}
+          {draftBox}
           {!isWide && nextLine}
           {showDemo && (
             <Text key="demo" color="warning" size="footnote" wrap="wrap">
@@ -4561,9 +4581,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           ) : (
             leftSections
           )}
-          {newSession}
           {failures}
-          <Text dimColor size="caption">Refreshes every {POLL_MS / 1000}s · newest 25 sessions</Text>
         </Box>
       )
     }
