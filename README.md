@@ -72,6 +72,7 @@ To look around before connecting anything, run `/cc demo`. It fills the board wi
 |---|---|
 | `/cc` | Opens Command Control |
 | `/cc demo` / `/cc live` | Switches between sample data and your real data |
+| `/cc2` | Opens Command Control in its new layout: one list of what needs you, tickets by stage, details on demand. `/cc` goes back to the classic one |
 | `/cc-setup` | Picks and tests your sources, writes starter skills if you want them, then saves your choices |
 | `/start-ticket`, `/cut-release` | The starter skills under their default names, once `/cc-setup` has written them |
 | `/board`, `/board2` | Two older, simpler layouts of the same data |
