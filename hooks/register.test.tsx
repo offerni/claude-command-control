@@ -2317,7 +2317,7 @@ async function keysStarting(ui: { findAll: (query: { type?: string }) => Promise
   return (await ui.findAll({ type: 'Box' })).flatMap(node => (node.key?.startsWith(prefix) ? [node.key] : []))
 }
 
-test('/cc2 lists everything that needs you in one list, worst first, and every ticket in flight with its stage', async ($, on) => {
+test('/cc2 lists everything that needs you in one list, worst first, with releases as one row, and every ticket in flight with its stage', async ($, on) => {
   const w = engine(on)
   await $.command.run({ ...CC2, args: 'demo' })
   await w.clock?.settle()
@@ -2329,32 +2329,32 @@ test('/cc2 lists everything that needs you in one list, worst first, and every t
     'v2:need:now:docs#5',
     'v2:need:ask:shared#34',
     'v2:need:now:reports#57',
-    'v2:need:now:release:billing',
-    'v2:need:now:release:search',
+    'v2:need:releases',
   ])
+  expect((await ui.find({ key: 'v2:need:releases:open' }))?.text).toBe('2 services ready to release')
   expect(await keysStarting(ui, 'v2:flight:')).toEqual(['v2:flight:ABC-142', 'v2:flight:ABC-131', 'v2:flight:ABC-139', 'v2:flight:ABC-120'])
-  expect((await ui.find({ key: 'v2:stage:ABC-131' }))?.text).toBe('━━━━ Merge')
-  expect(w.stored.ccLayout).toBe('v2')
+  expect((await ui.find({ key: 'v2:stage:ABC-131' }))?.text).toBe('●●●● Merge')
+  expect(w.stored.ccLayout).toBe('calm')
   await ui.unmount()
 })
 
-test('/cc2 keeps the extra buttons behind the menu, and the menu shows every one of them', async ($, on) => {
+test('/cc2 keeps the extra buttons and the search box behind header toggles', async ($, on) => {
   const w = engine(on)
   await $.command.run({ ...CC2, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
   expect(await ui.find({ key: 'brief' })).toBeUndefined()
+  expect(await ui.find({ key: 'cc:search' })).toBeUndefined()
 
   await ui.press({ key: 'v2:menu' })
-  expect((await ui.findAll({ type: 'Button' })).map(node => node.key).filter(key => ['brief', 'standup', 'scan-titles', 'popout', 'goto:services', 'refresh'].includes(key ?? ''))).toEqual([
-    'brief',
-    'standup',
-    'scan-titles',
-    'popout',
-    'goto:services',
-    'refresh',
-  ])
+  await ui.press({ key: 'v2:search' })
+  expect(
+    (await ui.findAll({ type: 'Button' }))
+      .map(node => node.key)
+      .filter(key => ['brief', 'standup', 'scan-titles', 'popout', 'goto:services', 'refresh'].includes(key ?? '')),
+  ).toEqual(['brief', 'standup', 'scan-titles', 'popout', 'goto:services', 'refresh'])
+  expect(await ui.find({ key: 'cc:search' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2370,6 +2370,9 @@ test('/cc2 side panel opens a row in place to show its detail and actions, and c
   expect(await ui.find({ key: 'v2:need:now:demo_1:detail' })).toBeDefined()
   expect((await ui.find({ key: 'now:demo_1:reply' }))?.text).toBe('Reply')
 
+  await ui.press({ key: 'v2:need:releases:open' })
+  expect((await ui.find({ key: 'now:release:search:go' }))?.text).toBe('Release')
+
   await ui.press({ key: 'v2:flight:ABC-131:open' })
   expect((await ui.find({ key: 'v2:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
 
@@ -2378,18 +2381,107 @@ test('/cc2 side panel opens a row in place to show its detail and actions, and c
   await ui.unmount()
 })
 
-test('/cc2 expanded shows the picked item on the right, the first thing that needs you until something is picked', async ($, on) => {
+test('/cc2 folds any section, and keeps since-you-looked, loose sessions and clean up folded until opened', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await keysStarting(ui, 'v2:session:')).toEqual([])
+  await ui.press({ key: 'v2:sec:close:fold' })
+  expect((await keysStarting(ui, 'v2:session:')).length).toBe(1)
+  expect(await ui.find({ key: 'archive:bulk' })).toBeDefined()
+
+  await ui.press({ key: 'v2:sec:needs:fold' })
+  expect(await keysStarting(ui, 'v2:need:')).toEqual([])
+  await ui.press({ key: 'v2:sec:needs:fold' })
+  expect((await keysStarting(ui, 'v2:need:')).length).toBe(6)
+  await ui.unmount()
+})
+
+test('/cc2 expanded opens what you pick on the right beside the board, and closes it with the cross or a second press', async ($, on) => {
   const w = engine(on)
   await $.command.run({ ...CC2, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_WIDE)
 
-  expect(await keysStarting(ui, 'v2:lane:')).toEqual(['v2:lane:Build', 'v2:lane:Review', 'v2:lane:Merge', 'v2:lane:Release', 'v2:lane:Done'])
+  expect(await keysStarting(ui, 'v2:lane:')).toEqual(['v2:lane:Review', 'v2:lane:Merge', 'v2:lane:Release'])
+  expect(await ui.find({ key: 'v2:panel' })).toBeUndefined()
+
+  await ui.press({ key: 'v2:need:now:demo_1:open' })
   expect((await ui.find({ key: 'v2:panel:title' }))?.text).toBe('Add CSV export to invoices')
 
   await ui.press({ key: 'v2:card:ABC-131:open' })
   expect((await ui.find({ key: 'v2:panel:title' }))?.text).toBe('Report dates use the wrong timezone')
   expect((await ui.find({ key: 'v2:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
+
+  await ui.press({ key: 'v2:panel:close' })
+  expect(await ui.find({ key: 'v2:panel' })).toBeUndefined()
+
+  await ui.press({ key: 'v2:card:ABC-131:open' })
+  await ui.press({ key: 'v2:card:ABC-131:open' })
+  expect(await ui.find({ key: 'v2:panel' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('/cc2 hides a row action until hover on desktop and always shows it elsewhere', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC2, args: 'demo' })
+  await w.clock?.settle()
+
+  for (const [surface, display] of [['desktop', 'none'], ['terminal', undefined]] as const) {
+    const ui = await $.ui.mount({ ...CC_SIDE, surface })
+    const hidden = (await ui.findAll({ type: 'Box' })).filter(node => node.props.display === 'none')
+
+    expect(hidden.map(node => node.props.display)).toEqual(display === 'none' ? ['none', 'none', 'none', 'none', 'none'] : [])
+    expect(await ui.find({ key: 'now:billing#88:fix' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('/cc2 stays on after a restart, so a new session or the popped-out window opens the new layout', async ($, on) => {
+  const w = world()
+  w.stored.ccLayout = 'calm'
+  engine(on, w)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await ui.find({ key: 'v2:header' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('/cc2 side panel Show on a search result opens that ticket in place', async ($, on) => {
+  const w = engine(on)
+  await $.command.run(CC2)
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  await ui.press({ key: 'v2:search' })
+  await ui.input({ key: 'cc:search', text: 'ABC-210' })
+  await w.clock?.settle()
+  const show = (await ui.findAll({ type: 'Button' })).find(node => node.key?.endsWith(':focus'))
+  await ui.press({ key: show?.key ?? '' })
+
+  expect(await ui.find({ key: 'v2:detail:ABC-210' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('/cc2 shows a better title once, in its own section, while a ticket is open on the right', async ($, on) => {
+  const w = world()
+  w.retitles = { 'Invoice export endpoint': 'ABC-210 billing #350 invoice export endpoint' }
+  engine(on, w)
+  await $.command.run(CC2)
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_WIDE)
+
+  await ui.press({ key: 'v2:card:ABC-210:open' })
+  await ui.press({ key: 'v2:session:local_a:open' })
+  await ui.press({ key: 'local_a:rename' })
+  await w.clock?.settle()
+
+  expect((await ui.findAll({ type: 'Button' })).filter(node => node.key === 'local_a:idea-apply')).toHaveLength(1)
   await ui.unmount()
 })
 
