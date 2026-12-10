@@ -28,6 +28,7 @@ export type Pr = {
   number: number
   title: string
   url: string
+  updatedAt?: string
   headRefName: string
   state: string
   ci: string | null
