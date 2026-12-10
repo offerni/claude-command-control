@@ -1000,13 +1000,14 @@ test('Scan titles lists only the sessions whose title could be better, and Apply
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'scan-titles' })
-  expect((await ui.find({ type: 'Text', text: /^Better titles/ }))?.text).toBe('Better titles · 2')
+  expect((await ui.find({ key: 'cc:sec:titles:fold' }))?.text).toBe('▾ BETTER TITLES  2')
   expect((await ui.find({ type: 'Text', text: /sessions could have a better title$/ }))?.text).toMatch(/^2 of \d+ sessions/)
 
   await ui.press({ key: 'titles:apply-all' })
   expect(w.renamed.map(([, title]) => title).sort()).toEqual(['ABC-210 billing #350 invoice export endpoint', 'billing #288 dark mode toggle in settings'])
-  expect(await ui.find({ type: 'Text', text: /^Better titles/ })).toBeUndefined()
+  expect(await ui.find({ key: 'cc:sec:titles' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1052,23 +1053,24 @@ test('in Command Control a suggested title shows once, in Better titles, even wi
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'scan-titles' })
-  await ui.press({ key: 'fold:close' })
-  await ui.press({ key: 'cc:local_b:expand' })
+  await ui.press({ key: 'cc:sec:close:fold' })
+  await ui.press({ key: 'cc:session:local_b:open' })
 
   expect(await texts(ui, /^→ /)).toEqual(['→ billing #288 dark mode toggle in settings'])
   await ui.unmount()
 })
 
-test('on a Command Control ticket page, Rename shows the suggested title there with Apply', async ($, on) => {
+test('in Command Control, Rename on a ticket\'s session offers the suggested title with Apply', async ($, on) => {
   const w = world()
   w.retitles = { 'Invoice export endpoint': 'ABC-210 billing #350 invoice export endpoint' }
   engine(on, w)
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
-  await ui.press({ key: 'work:ABC-210:open' })
-  await ui.press({ key: 'cc:local_a:expand' })
+  await ui.press({ key: 'cc:flight:ABC-210:open' })
+  await ui.press({ key: 'cc:session:local_a:open' })
   await ui.press({ key: 'local_a:rename' })
   expect(await texts(ui, /^→ /)).toEqual(['→ ABC-210 billing #350 invoice export endpoint'])
 
@@ -1084,6 +1086,7 @@ test('Scan titles counts the sessions Claude could not check instead of calling 
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'scan-titles' })
   expect((await ui.find({ type: 'Text', text: /could not be checked$/ }))?.text).toBe('1 could not be checked')
   expect(await ui.find({ type: 'Text', text: /already fits/ })).toBeUndefined()
@@ -1353,7 +1356,7 @@ test('Open launches Claude session links and refuses any other link', async ($, 
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
-  await ui.press({ key: 'now:local_h:expand' })
+  await ui.press({ key: 'cc:need:now:local_h:open' })
   await ui.press({ key: 'now:local_h:open' })
   expect(w.launched).toEqual([])
 })
@@ -1365,26 +1368,24 @@ test('cc lists what waits on you first, each with its one action', async ($, on)
   await $.command.run(CC)
   for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
     const other = await $.ui.mount({ ...PANE3, surface })
-    expect((await other.find({ type: 'Text', text: /^Now · / }))?.text).toBe('Now · 4')
+    expect((await other.find({ key: 'cc:sec:needs:fold' }))?.text).toBe('▾ NEEDS YOU  3')
     await other.unmount()
   }
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
-  expect(await texts(ui, /^[▸▾] (Asking you|Pull requests|Ready to release) · /)).toEqual([
-    '▾ Asking you · 1',
-    '▾ Pull requests · 1',
-    '▸ Ready to release · 2  billing, website',
-  ])
-  expect((await ui.find({ key: 'now:local_h:expand' }))?.text).toBe('Fork retrying the staging release ▸')
+  expect(await keysStarting(ui, 'cc:need:')).toEqual(['cc:need:now:local_h', 'cc:need:now:billing#350', 'cc:need:releases'])
+  expect((await ui.find({ key: 'cc:need:now:local_h:open' }))?.text).toBe('▸ Fork retrying the staging release')
   expect((await ui.find({ type: 'Text', text: /^Asks whether/ }))?.text).toBe('Asks whether to retry the staging release')
-  expect((await ui.find({ type: 'Text', text: /^CI failing$/ }))?.text).toBe('CI failing')
+  expect((await ui.find({ type: 'Text', text: /^billing · / }))?.text).toBe('billing · CI failing')
+  expect(await texts(ui, /since v/)).toEqual([])
+
+  await ui.press({ key: 'cc:need:releases:open' })
+  expect((await texts(ui, /since v/)).map(text => text?.trim())).toEqual(['1 since v1.4.0', '1 since v2.1.0'])
+
+  await ui.press({ key: 'cc:need:now:billing#350:open' })
   expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toContain('https://github.com/acme/billing/pull/350/checks')
-  expect(await ui.find({ type: 'Text', text: /since v2\.1\.0$/ })).toBeUndefined()
 
-  await ui.press({ key: 'fold:now:releases' })
-  expect(await texts(ui, /^\d+ since v/)).toEqual(['1 since v1.4.0', '1 since v2.1.0'])
-
-  await ui.press({ key: 'now:local_h:expand' })
+  await ui.press({ key: 'cc:need:now:local_h:open' })
   expect((await ui.find({ type: 'Text', text: /^Last reply$/ }))?.text).toBe('Last reply')
 
   await ui.press({ key: 'now:billing#350:fix' })
@@ -1397,7 +1398,7 @@ test('cc lists what waits on you first, each with its one action', async ($, on)
   await ui.unmount()
 })
 
-test('cc groups work by ticket with its stage and opens a page per ticket', async ($, on) => {
+test('cc groups work by ticket with its stage and opens a ticket in place', async ($, on) => {
   const w = world()
   w.sessions.push({ sessionId: 'local_general', title: 'General', isRunning: false, lastActivityAt: '2026-11-10T23:30:00Z', prNumber: 350, prState: 'OPEN' })
   w.events.local_general = ['[assistant] Ranked six tickets; want me to start on ABC-210?', '[result] done (success), 1 turns']
@@ -1406,22 +1407,17 @@ test('cc groups work by ticket with its stage and opens a page per ticket', asyn
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   expect(await ui.find({ type: 'Text', text: /General|Ranked six/ })).toBeUndefined()
+  expect((await ui.find({ key: 'cc:sec:flight:fold' }))?.text).toBe('▾ IN FLIGHT  1')
+  expect((await ui.find({ key: 'cc:flight:ABC-210:open' }))?.text).toBe('▸ Summary of ABC-210')
+  expect((await ui.find({ key: 'cc:stage:ABC-210' }))?.text).toMatch(/ Review$/)
+  expect((await ui.find({ key: 'cc:sec:close:fold' }))?.text).toBe('▸ CLEAN UP  3')
 
-  expect((await ui.find({ type: 'Text', text: /^In flight · / }))?.text).toBe('In flight · 1')
-  expect((await ui.find({ key: 'work:ABC-210:open' }))?.text).toBe('ABC-210')
-  expect((await ui.find({ key: 'work:ABC-210:title:0' }))?.text).toBe('Summary of ABC-210')
-  expect((await ui.find({ type: 'Text', text: /^Review$/ }))?.text).toBe('Review')
-  expect((await ui.find({ key: 'fold:close' }))?.text).toBe('▸ Clean up · 3')
+  await ui.press({ key: 'cc:flight:ABC-210:open' })
+  expect((await ui.find({ key: 'cc:session:local_a:open' }))?.text).toBe('▸ Invoice export endpoint')
+  expect((await ui.find({ type: 'Text', text: /^billing · / }))?.text).toBe('billing · CI failing')
 
-  await ui.press({ key: 'work:ABC-210:open' })
-  expect((await ui.find({ type: 'Text', text: /^Summary of/ }))?.text).toBe('Summary of ABC-210')
-  expect((await ui.find({ type: 'Text', text: /^◉ / }))?.text).toBe('◉ Review')
-  expect((await ui.find({ key: 'cc:local_a:expand' }))?.text).toBe('Invoice export endpoint ▸')
-  expect((await ui.find({ type: 'Text', text: /^CI/ }))?.text).toBe('CI failing')
-
-  await ui.press({ key: 'focus:back' })
-  expect(await ui.find({ key: 'focus:back' })).toBeUndefined()
-  expect(await ui.find({ key: 'work:ABC-210:open' })).toBeDefined()
+  await ui.press({ key: 'cc:flight:ABC-210:open' })
+  expect(await ui.find({ key: 'cc:detail:ABC-210' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1431,7 +1427,7 @@ test('cc shows what changed since you looked, briefs it, and clears it on Mark a
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   expect(w.stored.seen).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^Since you looked/ })).toBeUndefined()
+  expect(await ui.find({ key: 'cc:sec:since' })).toBeUndefined()
 
   w.prs = {
     data: {
@@ -1447,8 +1443,11 @@ test('cc shows what changed since you looked, briefs it, and clears it on Mark a
       },
     },
   }
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'refresh' })
-  expect((await ui.find({ type: 'Text', text: /^Since you looked/ }))?.text).toBe('Since you looked · now')
+  expect((await ui.find({ key: 'cc:sec:since:fold' }))?.text).toBe('▸ SINCE YOU LOOKED · NOW  1')
+
+  await ui.press({ key: 'cc:sec:since:fold' })
   expect((await ui.find({ type: 'Text', text: /approved$/ }))?.text).toBe('Invoice export endpoint approved')
 
   await ui.press({ key: 'brief' })
@@ -1459,7 +1458,7 @@ test('cc shows what changed since you looked, briefs it, and clears it on Mark a
   expect(w.briefed[0]).toContain('- billing #350 "Invoice export endpoint": https://github.com/acme/billing/pull/350')
 
   await ui.press({ key: 'since:seen' })
-  expect(await ui.find({ type: 'Text', text: /^Since you looked/ })).toBeUndefined()
+  expect(await ui.find({ key: 'cc:sec:since' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1480,8 +1479,8 @@ test('cc lists reviews asked of you and starts a review session', async ($, on) 
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
-  expect((await ui.find({ type: 'Text', text: /^Reviews asked/ }))?.text).toBe('Reviews asked of you · 1')
-  expect((await ui.find({ type: 'Text', text: /^octocat/ }))?.text).toBe('octocat · 1h ago')
+  expect((await ui.find({ key: 'cc:need:ask:cli#88:open' }))?.text).toBe('▸ Retry on 503')
+  expect((await ui.find({ type: 'Text', text: /octocat$/ }))?.text).toBe('cli · review asked by octocat')
 
   await ui.press({ key: 'ask:cli#88:review' })
   expect(w.started).toEqual([{ title: 'Review cli #88 Retry on 503', prompt: 'Review https://github.com/acme/cli/pull/88' }])
@@ -1526,12 +1525,13 @@ test('with ownerOnly, cc leaves out pull requests and review requests from repos
 
   expect(await ui.find({ key: 'now:billing#350:fix' })).toBeDefined()
   expect(await ui.find({ key: 'now:gadgets#12:fix' })).toBeUndefined()
-  expect((await ui.find({ type: 'Text', text: /^Reviews asked/ }))?.text).toBe('Reviews asked of you · 1')
+  expect(await ui.find({ key: 'cc:need:ask:cli#88' })).toBeDefined()
   expect(await ui.find({ key: 'ask:cli#61:review' })).toBeUndefined()
   expect((w.stored.band as { items: string[] }).items.filter(item => item.endsWith('CI failing'))).toEqual(['Invoice export endpoint: CI failing'])
 
+  await ui.press({ key: 'cc:find' })
   await ui.input({ key: 'cc:search', text: '#12', kind: 'submit' })
-  expect(await texts(ui, /gadgets #12/)).toEqual([])
+  expect(await ui.find({ key: 'hit:pr:gadgets#12' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1545,7 +1545,9 @@ test('with ownerOnly, Since you looked leaves out changes on other owners\' pull
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   w.prs = { data: { viewer: { ...PRS.data.viewer, open: { nodes: withElsewhere('APPROVED') } } } }
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'refresh' })
+  await ui.press({ key: 'cc:sec:since:fold' })
   expect(await texts(ui, /approved$/)).toEqual(['Invoice export endpoint approved'])
   await ui.unmount()
 })
@@ -1563,10 +1565,8 @@ test('with ownerOnly, a session still matches its own pull request in another ow
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   expect(await ui.find({ key: 'now:gadgets#12:fix' })).toBeUndefined()
-  expect((await ui.find({ key: 'work:ABC-260:open' }))?.text).toBe('ABC-260')
-
-  await ui.press({ key: 'work:ABC-260:open' })
-  expect([...new Set(await texts(ui, /^gadgets #/))]).toEqual(['gadgets #12'])
+  await ui.press({ key: 'cc:flight:ABC-260:open' })
+  expect(await keysStarting(ui, 'cc:pr:ABC-260:')).toEqual(['cc:pr:ABC-260:gadgets#12'])
   await ui.unmount()
 })
 
@@ -1604,6 +1604,7 @@ test('with ownerOnly, cc draws a snapshot from an older session whose pull reque
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   expect(w.listCalls).toBe(0)
+  await ui.press({ key: 'cc:flight:ABC-210:open' })
   expect((await ui.find({ type: 'Text', text: /^From the older snapshot/ }))?.text).toBe('From the older snapshot.')
   expect(await ui.find({ key: 'now:billing#350:fix' })).toBeUndefined()
   await ui.unmount()
@@ -1652,14 +1653,10 @@ test('with no release repositories set, the boards show no release column, lane,
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 154 }, surface: 'desktop' })
 
-  expect(await texts(ui, /^(Build|Review|Merge|Release|Done) · \d+$/)).toEqual(['Build · 0', 'Review · 1', 'Merge · 0', 'Done · 0'])
-  expect(await texts(ui, /^[▸▾] (Asking you|Pull requests|Reviews for you|Ready to release) · \d+$/)).toEqual([
-    '▾ Asking you · 0',
-    '▾ Pull requests · 0',
-    '▾ Reviews for you · 0',
-  ])
-  await ui.press({ key: 'work:ABC-210:open' })
-  expect(await texts(ui, /^[●◉○] /)).toEqual(['● Build', '● PR', '◉ Review', '○ Merge', '○ Done'])
+  expect(await texts(ui, /^(Build|Review|Merge|Release|Done) · \d+$/)).toEqual(['Review · 1'])
+  expect(await ui.find({ key: 'cc:need:releases' })).toBeUndefined()
+  await ui.press({ key: 'cc:card:ABC-210:open' })
+  expect((await ui.find({ key: 'cc:stage:ABC-210' }))?.text).toBe('●●● Review')
   await ui.unmount()
 
   await $.command.run(BOARD2)
@@ -1668,7 +1665,7 @@ test('with no release repositories set, the boards show no release column, lane,
   await board2.unmount()
 })
 
-test('/cc demo shows its sample releases in the Now column, lane and board 2 tab with no release repositories set', async ($, on) => {
+test('/cc demo shows its sample releases in Needs you, a lane and the board 2 tab with no release repositories set', async ($, on) => {
   const w = world()
   w.stored = { config: { ...(w.stored.config as Record<string, unknown>), github: { owner: 'acme' } } }
   engine(on, w)
@@ -1677,7 +1674,7 @@ test('/cc demo shows its sample releases in the Now column, lane and board 2 tab
   const ui = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 154 }, surface: 'desktop' })
 
   expect(await texts(ui, /^Release · \d+$/)).toEqual(['Release · 1'])
-  expect(await texts(ui, /^[▸▾] Ready to release · \d+$/)).toEqual(['▾ Ready to release · 2'])
+  expect((await ui.find({ key: 'cc:need:releases:open' }))?.text).toBe('▸ 2 services ready to release')
   await ui.unmount()
 
   await $.command.run(BOARD2)
@@ -1686,7 +1683,7 @@ test('/cc demo shows its sample releases in the Now column, lane and board 2 tab
   await board2.unmount()
 })
 
-test('cc folds a Now column in the expanded view down to its header and opens it again', async ($, on) => {
+test('cc folds Needs you in the expanded view down to its header and opens it again', async ($, on) => {
   const w = forkWorld()
   w.events.local_a = ['[assistant] Tests pass, opening the PR next.', '[result] done (success), 1 turns']
   engine(on, w)
@@ -1694,11 +1691,11 @@ test('cc folds a Now column in the expanded view down to its header and opens it
   const ui = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 154 }, surface: 'desktop' })
 
   expect(await ui.find({ key: 'now:billing#350:fix' })).toBeDefined()
-  await ui.press({ key: 'fold:now:col:prs' })
-  expect((await ui.find({ key: 'fold:now:col:prs' }))?.text).toBe('▸ Pull requests · 1')
+  await ui.press({ key: 'cc:sec:needs:fold' })
+  expect((await ui.find({ key: 'cc:sec:needs:fold' }))?.text).toBe('▸ NEEDS YOU  3')
   expect(await ui.find({ key: 'now:billing#350:fix' })).toBeUndefined()
 
-  await ui.press({ key: 'fold:now:col:prs' })
+  await ui.press({ key: 'cc:sec:needs:fold' })
   expect(await ui.find({ key: 'now:billing#350:fix' })).toBeDefined()
   await ui.unmount()
 })
@@ -1708,22 +1705,20 @@ test('Not related takes a session off its ticket, keeps that in the store, and i
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
-  await ui.press({ key: 'work:ABC-210:open' })
-  expect(await ui.find({ key: 'cc:local_a:expand' })).toBeDefined()
+  await ui.press({ key: 'cc:flight:ABC-210:open' })
+  await ui.press({ key: 'cc:session:local_a:open' })
 
-  await ui.press({ key: 'cc:local_a:unrelated' })
-  expect(await ui.find({ key: 'cc:local_a:expand' })).toBeUndefined()
+  await ui.press({ key: 'cc:session:local_a:unrelated' })
+  expect(await ui.find({ key: 'cc:detail:ABC-210' })).toBeUndefined()
   expect(w.stored.tags).toEqual({ local_a: '' })
 
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'refresh' })
-  expect(await ui.find({ key: 'cc:local_a:expand' })).toBeUndefined()
-
-  await ui.press({ key: 'focus:back' })
-  expect((await ui.find({ type: 'Text', text: /^In flight · / }))?.text).toBe('In flight · 0')
+  expect((await ui.find({ key: 'cc:sec:flight:fold' }))?.text).toBe('▾ IN FLIGHT  0')
   await ui.unmount()
 })
 
-test('cc search groups sessions, tickets, PRs and docs, and a ticket hit opens its page', async ($, on) => {
+test('cc search groups sessions, tickets, PRs and docs, and a ticket hit opens that ticket', async ($, on) => {
   const w = world()
   w.transcripts = [
     'Snippets are verbatim excerpts from other sessions.',
@@ -1763,6 +1758,7 @@ test('cc search groups sessions, tickets, PRs and docs, and a ticket hit opens i
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
+  await ui.press({ key: 'cc:find' })
   await ui.input({ key: 'cc:search', text: 'invoice', kind: 'submit' })
   expect(await texts(ui, /^(Sessions|Tickets|Pull requests|Slack, Confluence, meetings) · \d+$/)).toEqual([
     'Sessions · 2',
@@ -1776,8 +1772,7 @@ test('cc search groups sessions, tickets, PRs and docs, and a ticket hit opens i
   expect((await ui.find({ type: 'Text', text: /^slack · / }))?.text).toBe('slack · where does the invoice export live')
 
   await ui.press({ key: 'hit:ticket:ABC-210:focus' })
-  expect(await ui.find({ key: 'focus:back' })).toBeDefined()
-  await ui.press({ key: 'focus:back' })
+  expect(await ui.find({ key: 'cc:detail:ABC-210' })).toBeDefined()
   expect(await ui.find({ key: 'search:clear' })).toBeUndefined()
   await ui.unmount()
 })
@@ -1862,8 +1857,10 @@ test('cc names the failing check and ignores coverage-only failures', async ($, 
     { name: 'test', conclusion: 'FAILURE' },
     { name: 'codecov/patch', conclusion: 'FAILURE' },
   ])
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'refresh' })
-  expect((await ui.find({ type: 'Text', text: /failing$/ }))?.text).toBe('test failing')
+  expect((await ui.find({ type: 'Text', text: /failing$/ }))?.text).toBe('billing · test failing')
+  await ui.press({ key: 'cc:need:now:billing#350:open' })
   expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toContain('https://github.com/acme/billing/pull/350/checks')
 
   await ui.press({ key: 'now:billing#350:fix' })
@@ -1894,7 +1891,7 @@ test('a start the app refuses from plugin code becomes a proposal card instead o
   expect(w.proposed).toEqual(['Review cli #88 Retry on 503'])
   expect((await ui.find({ type: 'Text', text: /^Proposed/ }))?.text).toBe('Proposed "Review cli #88 Retry on 503": press Start on its card in the chat')
 
-  await ui.press({ key: 'fold:now:releases' })
+  await ui.press({ key: 'cc:need:releases:open' })
   await ui.press({ key: 'now:release:billing:go' })
   expect(w.proposed).toEqual(['Review cli #88 Retry on 503', 'Release billing'])
   expect(await ui.find({ key: 'now:release:billing:go' })).toBeUndefined()
@@ -1964,7 +1961,7 @@ test('cc sends a PR action to the conversation that owns the PR, asking once whe
   await ui.unmount()
 })
 
-test('cc keeps a session that still holds an open PR out of Clean up and shows that PR on its card', async ($, on) => {
+test('cc keeps a session that still holds an open PR out of Clean up and shows that PR under its ticket', async ($, on) => {
   const w = world()
   w.sessions.push({
     sessionId: 'local_q',
@@ -2009,9 +2006,9 @@ test('cc keeps a session that still holds an open PR out of Clean up and shows t
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
-  expect((await ui.find({ key: 'fold:close' }))?.text).toBe('▸ Clean up · 3')
-  expect((await ui.find({ key: 'work:ABC-250:open' }))?.text).toBe('ABC-250')
-  expect((await ui.find({ type: 'Text', text: /shared #167$/ }))?.text).toBe('shared #167')
+  expect((await ui.find({ key: 'cc:sec:close:fold' }))?.text).toBe('▸ CLEAN UP  3')
+  await ui.press({ key: 'cc:flight:ABC-250:open' })
+  expect(await keysStarting(ui, 'cc:pr:ABC-250:')).toEqual(['cc:pr:ABC-250:shared#167'])
   await ui.unmount()
 })
 
@@ -2019,6 +2016,8 @@ test('Pop out starts a dedicated Command Control session and opens it in its own
   const w = engine(on)
   await $.command.run(CC)
   const terminal = await $.ui.mount({ ...PANE3, surface: 'terminal' })
+  await terminal.press({ key: 'cc:menu' })
+  expect(await terminal.find({ key: 'refresh' })).toBeDefined()
   expect(await terminal.find({ key: 'popout' })).toBeUndefined()
   await terminal.unmount()
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
@@ -2042,6 +2041,7 @@ test('when the app only proposes it, Pop out opens the Command Control session i
   await $.command.run(CC)
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
+  await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'popout' })
   expect(await ui.find({ type: 'Text', text: /^Press Start on the Command Control card in the chat to open it in its own window\. Do it here opens nothing$/ })).toBeDefined()
   await ui.press({ key: 'popout' })
@@ -2091,60 +2091,47 @@ test('cc shows what broke and a Reset view button instead of a blank pane, and R
   await ui.press({ key: 'reset-view' })
   await w.clock?.settle()
   expect(await ui.find({ key: 'reset-view' })).toBeUndefined()
-  expect((await ui.find({ key: 'work:ABC-210:open' }))?.text).toBe('ABC-210')
+  expect(await ui.find({ key: 'cc:card:ABC-210' })).toBeDefined()
   await ui.unmount()
 })
 
-test('cc keeps the list in a narrow pane and shows lanes or cards in a wide one, each view by its own width', async ($, on) => {
-  const w = engine(on)
+test('cc keeps a list in a narrow pane and shows lanes in a wide one, each view by its own width', async ($, on) => {
+  engine(on)
   await $.command.run(CC)
   const side = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 42 }, surface: 'desktop' })
-  expect(await side.find({ key: 'lanes' })).toBeUndefined()
-  expect((await side.find({ key: 'work:ABC-210:open' }))?.text).toBe('ABC-210')
-  expect(await side.find({ key: 'view:cards' })).toBeUndefined()
-  expect(await side.find({ key: 'popout' })).toBeDefined()
+  expect(await side.find({ key: 'cc:lanes' })).toBeUndefined()
+  expect((await side.find({ key: 'cc:flight:ABC-210:open' }))?.text).toBe('▸ Summary of ABC-210')
   await side.unmount()
 
   const expanded = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 154 }, surface: 'desktop' })
   const sideAgain = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 42 }, surface: 'vscode' })
-  expect(await texts(expanded, /^(Build|Review|Merge|Release|Done) · \d+$/)).toEqual(['Build · 0', 'Review · 1', 'Merge · 0', 'Release · 0', 'Done · 0'])
-  expect((await expanded.find({ key: 'work:ABC-210:title:0' }))?.text).toBe('Summary of ABC-210')
-  expect(await texts(expanded, /^[▸▾] (Asking you|Pull requests|Reviews for you|Ready to release) · \d+$/)).toEqual([
-    '▾ Asking you · 0',
-    '▾ Pull requests · 0',
-    '▾ Reviews for you · 0',
-    '▾ Ready to release · 2',
-  ])
-  expect((await expanded.find({ type: 'Text', text: /^Nothing in review|^No ticket in build$/ }))?.text).toBe('No ticket in build')
-  expect(await expanded.find({ key: 'popout' })).toBeUndefined()
-  expect(await sideAgain.find({ key: 'lanes' })).toBeUndefined()
+  expect(await texts(expanded, /^(Build|Review|Merge|Release|Done) · \d+$/)).toEqual(['Review · 1'])
+  expect(await expanded.find({ key: 'cc:card:ABC-210' })).toBeDefined()
+  expect(await expanded.find({ key: 'cc:flight:ABC-210' })).toBeUndefined()
+  expect(await sideAgain.find({ key: 'cc:lanes' })).toBeUndefined()
   await sideAgain.unmount()
 
-  await expanded.press({ key: 'view:cards' })
-  expect(await expanded.find({ key: 'lanes' })).toBeUndefined()
-  expect(await expanded.find({ key: 'cards:row:0' })).toBeDefined()
-  expect(w.stored.flightView).toBe('cards')
-
-  await expanded.press({ key: 'work:ABC-210:title:0' })
-  expect(await expanded.find({ key: 'focus:left' })).toBeDefined()
+  await expanded.press({ key: 'cc:card:ABC-210:open' })
+  expect(await expanded.find({ key: 'cc:panel' })).toBeDefined()
   await expanded.unmount()
 })
 
-test('cc keeps the side pane and the expanded view independent: ticket page, search and open groups', async ($, on) => {
+test('cc keeps the side pane and the expanded view independent: open ticket, search and open sections', async ($, on) => {
   engine(on)
   await $.command.run(CC)
   const wide = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 154 }, surface: 'desktop' })
   const side = await $.ui.mount({ ...PANE3, props: { ...PANE3.props, bodyColumns: 42 }, surface: 'vscode' })
 
-  await wide.press({ key: 'work:ABC-210:open' })
-  expect(await wide.find({ key: 'focus:back' })).toBeDefined()
-  expect(await side.find({ key: 'focus:back' })).toBeUndefined()
-  await wide.press({ key: 'focus:back' })
+  await wide.press({ key: 'cc:card:ABC-210:open' })
+  expect(await wide.find({ key: 'cc:panel' })).toBeDefined()
+  expect(await side.find({ key: 'cc:detail:ABC-210' })).toBeUndefined()
+  await wide.press({ key: 'cc:panel:close' })
 
-  await side.press({ key: 'fold:close' })
-  expect(await side.find({ key: 'cc:local_b:expand' })).toBeDefined()
-  expect(await wide.find({ key: 'cc:local_b:expand' })).toBeUndefined()
+  await side.press({ key: 'cc:sec:close:fold' })
+  expect(await side.find({ key: 'cc:session:local_b' })).toBeDefined()
+  expect(await wide.find({ key: 'cc:session:local_b' })).toBeUndefined()
 
+  await side.press({ key: 'cc:find' })
   await side.input({ key: 'cc:search', text: 'invoice', kind: 'submit' })
   expect(await side.find({ key: 'search:clear' })).toBeDefined()
   expect(await wide.find({ key: 'search:clear' })).toBeUndefined()
@@ -2186,6 +2173,7 @@ test('a cc in another session reads the shared snapshot instead of fetching, and
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   expect(w.listCalls).toBe(0)
+  await ui.press({ key: 'cc:flight:ABC-210:open' })
   expect((await ui.find({ type: 'Text', text: /^From the snapshot/ }))?.text).toBe('From the snapshot.')
 
   await w.clock?.advance(60_000)
@@ -2298,9 +2286,8 @@ test('/cc demo shows sample work without fetching anything, and /cc live switche
   expect(await ui.find({ type: 'Text', text: /^Demo data/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Since you looked/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /mobile|billing #350/ })).toBeUndefined()
-  expect((await ui.find({ key: 'work:ABC-142:open' }))?.text).toBe('ABC-142')
-  expect((await ui.find({ key: 'work:ABC-142:title:0' }))?.text).toBe('Add CSV export to invoices')
-  expect((await ui.find({ type: 'Text', text: /^test failing$/ }))?.text).toBe('test failing')
+  expect((await ui.find({ key: 'cc:flight:ABC-142:open' }))?.text).toBe('▸ Add CSV export to invoices')
+  expect((await ui.find({ type: 'Text', text: /test failing$/ }))?.text).toBe('billing · test failing')
 
   await $.command.run({ ...CC, args: 'live' })
   await w.clock?.settle()
@@ -2309,7 +2296,6 @@ test('/cc demo shows sample work without fetching anything, and /cc live switche
   await ui.unmount()
 })
 
-const CC2 = { ...BOARD, command: 'cc2' } as const
 const CC_WIDE = { ...PANE3, surface: 'desktop', props: { ...PANE3.props, bodyColumns: 170 } } as const
 const CC_SIDE = { ...PANE3, surface: 'desktop', props: { ...PANE3.props, bodyColumns: 64 } } as const
 
@@ -2317,42 +2303,41 @@ async function keysStarting(ui: { findAll: (query: { type?: string }) => Promise
   return (await ui.findAll({ type: 'Box' })).flatMap(node => (node.key?.startsWith(prefix) ? [node.key] : []))
 }
 
-test('/cc2 lists everything that needs you in one list, worst first, with releases as one row, and every ticket in flight with its stage', async ($, on) => {
+test('/cc lists everything that needs you in one list, worst first, with releases as one row, and every ticket in flight with its stage', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
-  expect(await keysStarting(ui, 'v2:need:')).toEqual([
-    'v2:need:now:demo_1',
-    'v2:need:now:billing#88',
-    'v2:need:now:docs#5',
-    'v2:need:ask:shared#34',
-    'v2:need:now:reports#57',
-    'v2:need:releases',
+  expect(await keysStarting(ui, 'cc:need:')).toEqual([
+    'cc:need:now:demo_1',
+    'cc:need:now:billing#88',
+    'cc:need:now:docs#5',
+    'cc:need:ask:shared#34',
+    'cc:need:now:reports#57',
+    'cc:need:releases',
   ])
-  expect((await ui.find({ key: 'v2:need:releases:open' }))?.text).toBe('▸ 2 services ready to release')
-  expect(await keysStarting(ui, 'v2:flight:')).toEqual(['v2:flight:ABC-142', 'v2:flight:ABC-131', 'v2:flight:ABC-139', 'v2:flight:ABC-120'])
-  expect((await ui.find({ key: 'v2:stage:ABC-131' }))?.text).toBe('●●●● Merge')
-  expect(w.stored.ccLayout).toBe('calm')
+  expect((await ui.find({ key: 'cc:need:releases:open' }))?.text).toBe('▸ 2 services ready to release')
+  expect(await keysStarting(ui, 'cc:flight:')).toEqual(['cc:flight:ABC-142', 'cc:flight:ABC-131', 'cc:flight:ABC-139', 'cc:flight:ABC-120'])
+  expect((await ui.find({ key: 'cc:stage:ABC-131' }))?.text).toBe('●●●● Merge')
   await ui.unmount()
 })
 
-test('/cc2 keeps the extra buttons and the search box behind header toggles', async ($, on) => {
+test('/cc keeps the extra buttons and the search box behind header toggles', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
   expect(await ui.find({ key: 'brief' })).toBeUndefined()
   expect(await ui.find({ key: 'cc:search' })).toBeUndefined()
   expect(await ui.find({ key: 'usage:toggle' })).toBeUndefined()
-  expect((await ui.find({ key: 'v2:menu' }))?.text).toBe('More ▾')
+  expect((await ui.find({ key: 'cc:menu' }))?.text).toBe('More ▾')
 
-  await ui.press({ key: 'v2:menu' })
-  expect((await ui.find({ key: 'v2:menu' }))?.text).toBe('More ▴')
+  await ui.press({ key: 'cc:menu' })
+  expect((await ui.find({ key: 'cc:menu' }))?.text).toBe('More ▴')
   expect((await ui.find({ key: 'usage:toggle' }))?.text).toMatch(/^Usage \d+%$/)
-  await ui.press({ key: 'v2:search' })
+  await ui.press({ key: 'cc:find' })
   expect(
     (await ui.findAll({ type: 'Button' }))
       .map(node => node.key)
@@ -2362,75 +2347,75 @@ test('/cc2 keeps the extra buttons and the search box behind header toggles', as
   await ui.unmount()
 })
 
-test('/cc2 side panel opens a row in place to show its detail and actions, and closes it again', async ($, on) => {
+test('/cc side panel opens a row in place to show its detail and actions, and closes it again', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
-  expect(await ui.find({ key: 'v2:need:now:demo_1:detail' })).toBeUndefined()
+  expect(await ui.find({ key: 'cc:need:now:demo_1:detail' })).toBeUndefined()
 
-  await ui.press({ key: 'v2:need:now:demo_1:open' })
-  expect(await ui.find({ key: 'v2:need:now:demo_1:detail' })).toBeDefined()
+  await ui.press({ key: 'cc:need:now:demo_1:open' })
+  expect(await ui.find({ key: 'cc:need:now:demo_1:detail' })).toBeDefined()
   expect((await ui.find({ key: 'now:demo_1:reply' }))?.text).toBe('Reply')
 
-  await ui.press({ key: 'v2:need:releases:open' })
+  await ui.press({ key: 'cc:need:releases:open' })
   expect((await ui.find({ key: 'now:release:search:go' }))?.text).toBe('Release')
 
-  await ui.press({ key: 'v2:flight:ABC-131:open' })
-  expect((await ui.find({ key: 'v2:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
+  await ui.press({ key: 'cc:flight:ABC-131:open' })
+  expect((await ui.find({ key: 'cc:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
 
-  await ui.press({ key: 'v2:need:now:demo_1:open' })
-  expect(await ui.find({ key: 'v2:need:now:demo_1:detail' })).toBeUndefined()
+  await ui.press({ key: 'cc:need:now:demo_1:open' })
+  expect(await ui.find({ key: 'cc:need:now:demo_1:detail' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('/cc2 folds any section, and keeps since-you-looked, loose sessions and clean up folded until opened', async ($, on) => {
+test('/cc folds any section, and keeps since-you-looked, loose sessions and clean up folded until opened', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
-  expect(await keysStarting(ui, 'v2:session:')).toEqual([])
-  await ui.press({ key: 'v2:sec:close:fold' })
-  expect((await keysStarting(ui, 'v2:session:')).length).toBe(1)
+  expect(await keysStarting(ui, 'cc:session:')).toEqual([])
+  await ui.press({ key: 'cc:sec:close:fold' })
+  expect((await keysStarting(ui, 'cc:session:')).length).toBe(1)
   expect(await ui.find({ key: 'archive:bulk' })).toBeDefined()
 
-  await ui.press({ key: 'v2:sec:needs:fold' })
-  expect(await keysStarting(ui, 'v2:need:')).toEqual([])
-  await ui.press({ key: 'v2:sec:needs:fold' })
-  expect((await keysStarting(ui, 'v2:need:')).length).toBe(6)
+  await ui.press({ key: 'cc:sec:needs:fold' })
+  expect(await keysStarting(ui, 'cc:need:')).toEqual([])
+  await ui.press({ key: 'cc:sec:needs:fold' })
+  expect((await keysStarting(ui, 'cc:need:')).length).toBe(6)
   await ui.unmount()
 })
 
-test('/cc2 expanded opens what you pick on the right beside the board, and closes it with the cross or a second press', async ($, on) => {
+test('/cc expanded opens what you pick on the right beside the board, and closes it with the cross or a second press', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_WIDE)
 
-  expect(await keysStarting(ui, 'v2:lane:')).toEqual(['v2:lane:Review', 'v2:lane:Merge', 'v2:lane:Release'])
-  expect(await ui.find({ key: 'v2:panel' })).toBeUndefined()
+  expect(await keysStarting(ui, 'cc:lane:')).toEqual(['cc:lane:Review', 'cc:lane:Merge', 'cc:lane:Release'])
+  expect(await ui.find({ key: 'cc:panel' })).toBeUndefined()
 
-  await ui.press({ key: 'v2:need:now:demo_1:open' })
-  expect((await ui.find({ key: 'v2:panel:title' }))?.text).toBe('Add CSV export to invoices')
+  await ui.press({ key: 'cc:need:now:demo_1:open' })
+  expect((await ui.find({ key: 'cc:panel:title' }))?.text).toBe('Add CSV export to invoices')
 
-  await ui.press({ key: 'v2:card:ABC-131:open' })
-  expect((await ui.find({ key: 'v2:panel:title' }))?.text).toBe('Report dates use the wrong timezone')
-  expect((await ui.find({ key: 'v2:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
+  await ui.press({ key: 'cc:card:ABC-131:open' })
+  expect((await ui.find({ key: 'cc:panel:title' }))?.text).toBe('Report dates use the wrong timezone')
+  expect((await ui.find({ key: 'cc:done:ABC-131' }))?.text).toBe('Mark ABC-131 done')
 
-  await ui.press({ key: 'v2:panel:close' })
-  expect(await ui.find({ key: 'v2:panel' })).toBeUndefined()
+  await ui.press({ key: 'cc:panel:close' })
+  expect(await ui.find({ key: 'cc:panel' })).toBeUndefined()
 
-  await ui.press({ key: 'v2:card:ABC-131:open' })
-  await ui.press({ key: 'v2:card:ABC-131:open' })
-  expect(await ui.find({ key: 'v2:panel' })).toBeUndefined()
+  await ui.press({ key: 'cc:card:ABC-131:open' })
+  await ui.press({ key: 'cc:card:ABC-131:open' })
+  expect(await ui.find({ key: 'cc:panel' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('/cc2 hides a row action until hover on desktop and always shows it elsewhere', async ($, on) => {
+test('/cc hides a row action until hover on desktop and always shows it elsewhere', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
 
   for (const [surface, display] of [['desktop', 'none'], ['terminal', undefined]] as const) {
@@ -2443,45 +2428,32 @@ test('/cc2 hides a row action until hover on desktop and always shows it elsewhe
   }
 })
 
-test('/cc2 stays on after a restart, so a new session or the popped-out window opens the new layout', async ($, on) => {
-  const w = world()
-  w.stored.ccLayout = 'calm'
-  engine(on, w)
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await w.clock?.settle()
-  const ui = await $.ui.mount(CC_SIDE)
-
-  expect(await ui.find({ key: 'v2:header' })).toBeDefined()
-  await ui.unmount()
-})
-
-test('/cc2 side panel Show on a search result opens that ticket in place', async ($, on) => {
+test('/cc side panel Show on a search result opens that ticket in place', async ($, on) => {
   const w = engine(on)
-  await $.command.run(CC2)
+  await $.command.run(CC)
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
-  await ui.press({ key: 'v2:search' })
+  await ui.press({ key: 'cc:find' })
   await ui.input({ key: 'cc:search', text: 'ABC-210' })
   await w.clock?.settle()
   const show = (await ui.findAll({ type: 'Button' })).find(node => node.key?.endsWith(':focus'))
   await ui.press({ key: show?.key ?? '' })
 
-  expect(await ui.find({ key: 'v2:detail:ABC-210' })).toBeDefined()
+  expect(await ui.find({ key: 'cc:detail:ABC-210' })).toBeDefined()
   await ui.unmount()
 })
 
-test('/cc2 shows a better title once, in its own section, while a ticket is open on the right', async ($, on) => {
+test('/cc shows a better title once, in its own section, while a ticket is open on the right', async ($, on) => {
   const w = world()
   w.retitles = { 'Invoice export endpoint': 'ABC-210 billing #350 invoice export endpoint' }
   engine(on, w)
-  await $.command.run(CC2)
+  await $.command.run(CC)
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_WIDE)
 
-  await ui.press({ key: 'v2:card:ABC-210:open' })
-  await ui.press({ key: 'v2:session:local_a:open' })
+  await ui.press({ key: 'cc:card:ABC-210:open' })
+  await ui.press({ key: 'cc:session:local_a:open' })
   await ui.press({ key: 'local_a:rename' })
   await w.clock?.settle()
 
@@ -2489,57 +2461,43 @@ test('/cc2 shows a better title once, in its own section, while a ticket is open
   await ui.unmount()
 })
 
-test('/cc goes back to the classic layout after /cc2', async ($, on) => {
+test('/cc names pull requests by their title, never by their number', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
-  await w.clock?.settle()
-  await $.command.run(CC)
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_WIDE)
-
-  expect(w.stored.ccLayout).toBe('classic')
-  expect(await keysStarting(ui, 'v2:')).toEqual([])
-  expect((await ui.find({ key: 'work:ABC-142:open' }))?.text).toBe('ABC-142')
-  await ui.unmount()
-})
-
-test('/cc2 names pull requests by their title, never by their number', async ($, on) => {
-  const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
-  await w.clock?.settle()
-  const ui = await $.ui.mount(CC_WIDE)
-  await ui.press({ key: 'v2:card:ABC-142:open' })
+  await ui.press({ key: 'cc:card:ABC-142:open' })
   const shown = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map(node => node.text ?? '')
 
-  expect((await ui.find({ key: 'v2:need:now:billing#88:open' }))?.text).toBe('▸ CSV export for invoices')
-  expect((await ui.find({ key: 'v2:need:ask:shared#34:open' }))?.text).toBe('▸ Retry helper for HTTP clients')
+  expect((await ui.find({ key: 'cc:need:now:billing#88:open' }))?.text).toBe('▸ CSV export for invoices')
+  expect((await ui.find({ key: 'cc:need:ask:shared#34:open' }))?.text).toBe('▸ Retry helper for HTTP clients')
   expect(shown.filter(text => /#\d/.test(text))).toEqual([])
   await ui.unmount()
 })
 
-test('/cc2 marks every row that opens with an arrow that turns once it is open', async ($, on) => {
+test('/cc marks every row that opens with an arrow that turns once it is open', async ($, on) => {
   const w = engine(on)
-  await $.command.run({ ...CC2, args: 'demo' })
+  await $.command.run({ ...CC, args: 'demo' })
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
-  expect((await ui.find({ key: 'v2:need:now:demo_1:open' }))?.text).toMatch(/^▸ /)
-  expect((await ui.find({ key: 'v2:flight:ABC-142:open' }))?.text).toMatch(/^▸ /)
+  expect((await ui.find({ key: 'cc:need:now:demo_1:open' }))?.text).toMatch(/^▸ /)
+  expect((await ui.find({ key: 'cc:flight:ABC-142:open' }))?.text).toMatch(/^▸ /)
 
-  await ui.press({ key: 'v2:need:now:demo_1:open' })
-  expect((await ui.find({ key: 'v2:need:now:demo_1:open' }))?.text).toMatch(/^▾ /)
+  await ui.press({ key: 'cc:need:now:demo_1:open' })
+  expect((await ui.find({ key: 'cc:need:now:demo_1:open' }))?.text).toMatch(/^▾ /)
   await ui.unmount()
 })
 
-test('/cc2 starts a session from a ticket key typed in search, without a box of its own', async ($, on) => {
+test('/cc starts a session from a ticket key typed in search, without a box of its own', async ($, on) => {
   const w = engine(on)
-  await $.command.run(CC2)
+  await $.command.run(CC)
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
   expect(await ui.findAll({ type: 'Input' })).toEqual([])
 
-  await ui.press({ key: 'v2:search' })
+  await ui.press({ key: 'cc:find' })
   await ui.input({ key: 'cc:search', text: 'ABC-240' })
   await w.clock?.settle()
   await ui.press({ key: 'hit:ticket:ABC-240:start' })
@@ -2547,17 +2505,17 @@ test('/cc2 starts a session from a ticket key typed in search, without a box of 
   await ui.unmount()
 })
 
-test('/cc2 moves a pull request nobody touched in 30 days out of Needs you into its own folded section', async ($, on) => {
+test('/cc moves a pull request nobody touched in 30 days out of Needs you into its own folded section', async ($, on) => {
   const w = githubWorld({})
   w.prs = { data: { viewer: { ...PRS.data.viewer, open: { nodes: PRS.data.viewer.open.nodes.map(node => ({ ...node, updatedAt: '2026-09-01T00:00:00Z' })) } } } }
   engine(on, w)
-  await $.command.run(CC2)
+  await $.command.run(CC)
   await w.clock?.settle()
   const ui = await $.ui.mount(CC_SIDE)
 
-  expect(await ui.find({ key: 'v2:need:now:billing#350' })).toBeUndefined()
+  expect(await ui.find({ key: 'cc:need:now:billing#350' })).toBeUndefined()
 
-  await ui.press({ key: 'v2:sec:stale:fold' })
-  expect(await ui.find({ key: 'v2:need:now:billing#350' })).toBeDefined()
+  await ui.press({ key: 'cc:sec:stale:fold' })
+  expect(await ui.find({ key: 'cc:need:now:billing#350' })).toBeDefined()
   await ui.unmount()
 })

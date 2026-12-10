@@ -6,25 +6,27 @@ When you run many Claude Code sessions at once, it gets hard to see which one is
 
 ## What it does
 
-- **Now.** Everything waiting on you, each with one button:
+- **Needs you.** Everything waiting on you in one list, worst first, each with its button:
   - sessions asking you something (**Reply**, **Open**)
   - pull requests with failing checks, merge conflicts or open review threads (**Fix CI**, **Resolve**, **Address**), sent to the conversation that owns the pull request
   - pull requests that are approved and green (**Merge ↗**)
   - pull requests where your review was requested (**Review**); `/cc-setup` can limit these to requests made to you directly, and to pull requests updated in the last few days
-  - services with merged work that hasn't been released (**Release**), once you name the repositories to track in `/cc-setup`
+  - services with merged work that hasn't been released, grouped in one row that opens to a **Release** button each, once you name the repositories to track in `/cc-setup`
+
+  A pull request nobody has touched in 30 days moves to a folded **Idle 30+ days** section.
 - **In flight.** Your work grouped by ticket, with its stage: Build › PR › Review › Merge › Release › Done, where Release shows once you name repositories to track. Open a ticket to see its sessions, pull requests and release, and to mark it done. A session matched to the wrong ticket comes off it with **Not related**.
-- **Since you looked.** What changed while you were away: checks that failed or passed, approvals, merges, new review threads, sessions that finished. **Brief me** sums it up in five bullets with links.
-- **Search.** One box for session transcripts, tickets, pull requests and your docs search. **Ask Claude about this** starts a session with the results.
+- **Since you looked.** At the top, folded: what changed while you were away: checks that failed or passed, approvals, merges, new review threads, sessions that finished. **Brief me** sums it up in five bullets with links.
+- **Search.** One box for session transcripts, tickets, pull requests and your docs search. Type a ticket key to start a session for it. **Ask Claude about this** starts a session with the results.
 - **Your day.** The next meeting with a join link and the tickets it covers, plus a standup draft from the last 24 hours.
 - **Housekeeping.** Sessions that look finished are suggested for clean up, with **Archive all**.
 - **Titles.** **Rename** on a session suggests a clearer title from its messages, branch, pull request and ticket. **Scan titles** checks every session on the board and lists the ones that could be better. Nothing is renamed until you press **Apply** or **Apply all**.
 - **Everywhere.** A one-line "◆ 2 need you" band above the prompt in every session, and a notification when a session finishes.
 
-Expand the pane (⤢) and the board spreads out. **Now** becomes columns that each fold to their header, and **In flight** shows your tickets as lanes by stage, or as cards.
+Pull requests show by their title and tickets by their key with their summary. The header keeps the counts; **Search** and **More ▾** (Brief me, Standup, Scan titles, Pop out, Refresh) open when you need them, and every section folds.
+
+Expand the pane (⤢) and **Needs you** sits on the left while **In flight** shows your tickets as lanes by stage. Pick anything and its detail opens on the right above the lanes; ✕ or a second click closes it.
 
 ![Expanded, lanes by stage](docs/expanded-lanes.png)
-
-![Expanded, cards](docs/expanded-cards.png)
 
 ## What you need
 
@@ -72,7 +74,6 @@ To look around before connecting anything, run `/cc demo`. It fills the board wi
 |---|---|
 | `/cc` | Opens Command Control |
 | `/cc demo` / `/cc live` | Switches between sample data and your real data |
-| `/cc2` | Opens Command Control in its new layout: one list of what needs you, tickets by stage, details on demand. `/cc` goes back to the classic one |
 | `/cc-setup` | Picks and tests your sources, writes starter skills if you want them, then saves your choices |
 | `/start-ticket`, `/cut-release` | The starter skills under their default names, once `/cc-setup` has written them |
 | `/board`, `/board2` | Two older, simpler layouts of the same data |
