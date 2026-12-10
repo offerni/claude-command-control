@@ -2346,8 +2346,12 @@ test('/cc2 keeps the extra buttons and the search box behind header toggles', as
 
   expect(await ui.find({ key: 'brief' })).toBeUndefined()
   expect(await ui.find({ key: 'cc:search' })).toBeUndefined()
+  expect(await ui.find({ key: 'usage:toggle' })).toBeUndefined()
+  expect((await ui.find({ key: 'v2:menu' }))?.text).toBe('More ▾')
 
   await ui.press({ key: 'v2:menu' })
+  expect((await ui.find({ key: 'v2:menu' }))?.text).toBe('More ▴')
+  expect((await ui.find({ key: 'usage:toggle' }))?.text).toMatch(/^Usage \d+%$/)
   await ui.press({ key: 'v2:search' })
   expect(
     (await ui.findAll({ type: 'Button' }))
@@ -2540,5 +2544,20 @@ test('/cc2 starts a session from a ticket key typed in search, without a box of 
   await w.clock?.settle()
   await ui.press({ key: 'hit:ticket:ABC-240:start' })
   expect((await ui.find({ key: 'new:explore' }))?.text).toBe('Start and read the ticket')
+  await ui.unmount()
+})
+
+test('/cc2 moves a pull request nobody touched in 30 days out of Needs you into its own folded section', async ($, on) => {
+  const w = githubWorld({})
+  w.prs = { data: { viewer: { ...PRS.data.viewer, open: { nodes: PRS.data.viewer.open.nodes.map(node => ({ ...node, updatedAt: '2026-09-01T00:00:00Z' })) } } } }
+  engine(on, w)
+  await $.command.run(CC2)
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await ui.find({ key: 'v2:need:now:billing#350' })).toBeUndefined()
+
+  await ui.press({ key: 'v2:sec:stale:fold' })
+  expect(await ui.find({ key: 'v2:need:now:billing#350' })).toBeDefined()
   await ui.unmount()
 })

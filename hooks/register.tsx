@@ -4079,12 +4079,15 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
       const rowCells = (isWide ? leftCells : columns) - 14
       const isDesktop = e.surface === 'desktop'
 
-      const mainAsks = [
+      const isStale = (ask: Ask) => ask.pr?.updatedAt !== undefined && polled - Date.parse(ask.pr.updatedAt) > 30 * 86_400_000
+      const rankedAsks = [
         ...sessionAsks,
         ...prAsks.filter(ask => ask.color !== 'success'),
         ...reviewAsks,
         ...prAsks.filter(ask => ask.color === 'success'),
       ]
+      const mainAsks = rankedAsks.filter(ask => !isStale(ask))
+      const staleAsks = rankedAsks.filter(isStale)
       const releaseGroup: Ask | undefined =
         releaseAsks.length === 0
           ? undefined
@@ -4109,7 +4112,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         return { tone: DUSK_OF[ask.color] ?? 'inactive', title: prName(ask.pr), sub: `${ask.pr.repo} · ${ask.status}`, when }
       }
       const subLine = (text: string) => (
-        <Box paddingLeft={isDesktop ? 3 : 2} minWidth={0}>
+        <Box paddingLeft={2} minWidth={0}>
           <Text color="subtle" size="footnote" wrap="truncate-end">{text}</Text>
         </Box>
       )
@@ -4352,11 +4355,18 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
                   plain
                   onPress={() => (focused === work.key ? setFocus(null) : update($, expanded, current => toggleIn(current, openKey)))}
                 >
-                  {opener(isOpen, fitCells(workTitle(work), columns - 28))}
+                  {opener(isOpen, fitCells(workTitle(work), columns - 14))}
                 </Button>
-                {subLine(`${work.key} · ${note}`)}
+                <Box paddingLeft={2} gap="sm" alignItems="center" minWidth={0}>
+                  <Text color="subtle" size="footnote">{work.key}</Text>
+                  {stageDots(work.key, work.stage)}
+                  {!['needs you', 'working'].includes(note) && (
+                    <Box flexShrink={1} minWidth={0}>
+                      <Text color="subtle" size="footnote" wrap="truncate-end">{`· ${note}`}</Text>
+                    </Box>
+                  )}
+                </Box>
               </Box>
-              {stageDots(work.key, work.stage)}
             </Box>
             {isOpen && workDetail(work)}
           </Box>
@@ -4423,7 +4433,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         ),
       )
 
-      const pickedAsk = needItems.find(ask => ask.key === picked)
+      const pickedAsk = [...needItems, ...staleAsks].find(ask => ask.key === picked)
       const pickedWork = pickedAsk ? undefined : works.find(work => work.key === picked)
       const pickedLook = pickedAsk ? askLook(pickedAsk) : undefined
       const closePanel = async () => {
@@ -4474,17 +4484,35 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           )}
           <Box flexGrow={1} />
           {isWide && nextLine}
-          {meter && isCollapsed && (
+          {isWide && meter && isCollapsed && (
             <Button key="usage:toggle" plain dimColor onPress={() => update($, isUsageCollapsed, () => false)}>
               <Text color="subtle">{`◔ ${peak}%`}</Text>
             </Button>
           )}
           <Button key="v2:search" label="Search" plain dimColor={!isSearchOut} onPress={() => update($, expanded, current => toggleIn(current, searchKey))} />
-          <Button key="v2:menu" label="⋯" plain dimColor={!isMenuOpen} onPress={() => update($, expanded, current => toggleIn(current, menuKey))} />
+          <Button
+            key="v2:menu"
+            label={isMenuOpen ? 'More ▴' : 'More ▾'}
+            plain
+            dimColor={!isMenuOpen}
+            onPress={() => update($, expanded, current => toggleIn(current, menuKey))}
+          />
         </Box>
       )
       const menu = isMenuOpen && (
-        <Box key="v2:menu:items" gap="xs" flexWrap="wrap" justifyContent={isWide ? 'flex-end' : 'flex-start'}>
+        <Box
+          key="v2:menu:items"
+          flexDirection="column"
+          alignSelf="flex-end"
+          gap="xs"
+          borderStyle="round"
+          borderColor="subtle"
+          borderDimColor
+          paddingX={1}
+        >
+          {!isWide && meter && isCollapsed && (
+            <Button key="usage:toggle" label={`Usage ${peak}%`} dimColor onPress={() => update($, isUsageCollapsed, () => false)} />
+          )}
           {briefButton}
           {standupButton}
           {scanButton}
@@ -4546,6 +4574,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               }
             />,
           ),
+        staleAsks.length > 0 && fold('v2:sec:stale', 'Idle 30+ days', staleAsks.length, false, () => staleAsks.map(needRow)),
         loose.length > 0 && fold('v2:sec:loose', 'Loose sessions', loose.length, false, () => loose.map(sessionRow)),
         closeRows.length > 0 && fold('v2:sec:close', 'Clean up', closeRows.length, false, () => closeRows.map(sessionRow), bulkButton(closeRows)),
       ]
