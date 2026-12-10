@@ -2284,7 +2284,7 @@ test('/cc demo shows sample work without fetching anything, and /cc live switche
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   expect(w.listCalls).toBe(fetchedBefore)
-  expect(await ui.find({ type: 'Text', text: /^Demo data/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Demo data/ }))?.text).toBe("Demo data. The buttons won't act on anything. Run /cc live to switch back.")
   expect(await ui.find({ type: 'Text', text: /^Since you looked/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /mobile|billing #350/ })).toBeUndefined()
   expect((await ui.find({ key: 'cc:flight:ABC-142:open' }))?.text).toBe('▸ Add CSV export to invoices')
