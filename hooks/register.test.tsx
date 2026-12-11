@@ -1220,7 +1220,7 @@ test('Open launches Claude session links and refuses any other link', async ($, 
   const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
 
   await ui.press({ key: 'cc:need:now:local_h:open' })
-  await ui.press({ key: 'now:local_h:open' })
+  await ui.press({ key: 'local_h:open' })
   expect(w.launched).toEqual([])
 })
 
@@ -1256,7 +1256,7 @@ test('cc lists what waits on you first, each with its one action', async ($, on)
   expect(await ui.find({ key: 'now:billing#350:fix' })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /Addressing/ }))?.text).toBe('◐ Addressing…')
 
-  await ui.press({ key: 'now:local_h:reply' })
+  await ui.press({ key: 'local_h:message' })
   expect(await ui.find({ key: 'local_h:message-input' })).toBeDefined()
   await ui.unmount()
 })
@@ -1618,6 +1618,18 @@ test('Not related takes a session off its ticket, keeps that in the store, and i
   await ui.press({ key: 'cc:menu' })
   await ui.press({ key: 'refresh' })
   expect((await ui.find({ key: 'cc:sec:flight:fold' }))?.text).toBe('▾ IN FLIGHT  0')
+  await ui.unmount()
+})
+
+test('Not related on a session line under a ticket takes it off in one press, without opening the session', async ($, on) => {
+  const w = engine(on)
+  await $.command.run(CC)
+  const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
+
+  await ui.press({ key: 'cc:flight:ABC-210:open' })
+  await ui.press({ key: 'cc:session:local_a:not-related' })
+  expect(await ui.find({ key: 'cc:detail:ABC-210' })).toBeUndefined()
+  expect(w.stored.tags).toEqual({ local_a: '' })
   await ui.unmount()
 })
 
@@ -2257,7 +2269,7 @@ test('/cc side panel opens a row in place to show its detail and actions, and cl
 
   await ui.press({ key: 'cc:need:now:demo_1:open' })
   expect(await ui.find({ key: 'cc:need:now:demo_1:detail' })).toBeDefined()
-  expect((await ui.find({ key: 'now:demo_1:reply' }))?.text).toBe('Reply')
+  expect((await ui.find({ key: 'demo_1:message' }))?.text).toBe('Reply')
 
   await ui.press({ key: 'cc:need:releases:open' })
   expect((await ui.find({ key: 'now:release:search:go' }))?.text).toBe('Release')
@@ -2285,6 +2297,29 @@ test('/cc folds any section, and keeps since-you-looked, loose sessions and clea
   expect(await keysStarting(ui, 'cc:need:')).toEqual([])
   await ui.press({ key: 'cc:sec:needs:fold' })
   expect((await keysStarting(ui, 'cc:need:')).length).toBe(6)
+  await ui.unmount()
+})
+
+test('/cc expanded opens a session from a ticket or from Loose sessions in the same panel, with a way back to the ticket', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_WIDE)
+
+  await ui.press({ key: 'cc:card:ABC-142:open' })
+  await ui.press({ key: 'cc:session:demo_1:open' })
+  expect((await ui.find({ key: 'cc:panel:back' }))?.text).toBe('‹ ABC-142')
+  expect((await ui.find({ key: 'demo_1:message' }))?.text).toBe('Reply')
+  expect(await ui.find({ key: 'cc:done:ABC-142' })).toBeUndefined()
+
+  await ui.press({ key: 'cc:panel:back' })
+  expect(await ui.find({ key: 'cc:done:ABC-142' })).toBeDefined()
+  expect(await ui.find({ key: 'cc:panel:back' })).toBeUndefined()
+
+  await ui.press({ key: 'cc:sec:loose:fold' })
+  await ui.press({ key: 'cc:session:demo_5:open' })
+  expect((await ui.find({ key: 'cc:panel:title' }))?.text).toBe('Spike: compare queue options')
+  expect(await ui.find({ key: 'cc:session:demo_5:more' })).toBeUndefined()
   await ui.unmount()
 })
 
