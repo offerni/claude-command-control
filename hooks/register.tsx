@@ -78,7 +78,6 @@ const ticketTool = (name: string) => `${cfg.tickets?.toolPrefix ?? ''}${name}`
 const repoNote = () => (cfg.repoNote ? ` ${cfg.repoNote}` : '')
 
 const rows = atom({ plugin: 'session-board', key: 'rows' } as const, [], { shape: 'rows-6' })
-const openForks = atom({ plugin: 'session-board', key: 'openForks' } as const, [])
 const tags = atom({ plugin: 'session-board', key: 'tags' } as const, {})
 const jira = atom({ plugin: 'session-board', key: 'jira' } as const, {})
 const prs = atom({ plugin: 'session-board', key: 'prs' } as const, [], { shape: 'prs-4' })
@@ -87,7 +86,6 @@ const usage = atom({ plugin: 'session-board', key: 'usage' } as const, null, { s
 const sources = atom({ plugin: 'session-board', key: 'sources' } as const, {})
 const edit = atom({ plugin: 'session-board', key: 'edit' } as const, null)
 const armed = atom({ plugin: 'session-board', key: 'armed' } as const, null)
-const view = atom({ plugin: 'session-board', key: 'view' } as const, 'state')
 const draft = atom({ plugin: 'session-board', key: 'draft' } as const, null)
 const standup = atom({ plugin: 'session-board', key: 'standup' } as const, null)
 const polledAt = atom({ plugin: 'session-board', key: 'polledAt' } as const, 0)
@@ -313,8 +311,6 @@ const BRIEF_SYSTEM = [
   'Plain words, no preamble, no closing line.',
 ].join(' ')
 
-const PR_COLORS: Record<string, Color> = { OPEN: 'success', MERGED: 'merged', CLOSED: 'error' }
-const JIRA_COLORS: Record<string, Color> = { done: 'success', indeterminate: 'suggestion', new: 'inactive' }
 const LINEAR_CATEGORIES: Record<string, string> = { completed: 'done', canceled: 'done', duplicate: 'done', started: 'indeterminate' }
 const CI: Record<string, [string, Color]> = {
   SUCCESS: ['CI passing', 'success'],
@@ -322,11 +318,6 @@ const CI: Record<string, [string, Color]> = {
   ERROR: ['CI error', 'error'],
   PENDING: ['CI running', 'warning'],
   EXPECTED: ['CI waiting', 'warning'],
-}
-const REVIEW: Record<string, [string, Color]> = {
-  APPROVED: ['approved', 'success'],
-  CHANGES_REQUESTED: ['changes requested', 'error'],
-  REVIEW_REQUIRED: ['review required', 'inactive'],
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -1325,7 +1316,6 @@ async function resetView($: EngineInterface) {
   await update($, edit, () => null)
   await update($, armed, () => null)
   await update($, expanded, () => [])
-  await update($, openForks, () => [])
   await update($, collapsed, () => [])
   await update($, rows, () => [])
   await update($, prs, () => [])
@@ -2008,8 +1998,8 @@ export const register: Register = on => {
           commands: {
             type: 'object',
             properties: {
-              ticket: { type: 'string', description: 'Prompt that starts work on a ticket, with {key}, like /start-ticket {key}' },
-              release: { type: 'string', description: 'Prompt that cuts a release, with {repo}, like /cut-release {repo}' },
+              ticket: { type: 'string', description: 'Prompt that starts work on a ticket, with {key}, like /my-skill {key}' },
+              release: { type: 'string', description: 'Prompt that cuts a release, with {repo}, like /my-release {repo}' },
               services: { type: 'string', description: 'Slash command, without the slash, that opens a local services pane' },
             },
           },
@@ -2136,11 +2126,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   const loadingId = await read($, suggesting)
   const draftReply = await read($, reply)
   const pendingActions = await read($, busy)
-  const forkView = await read($, openForks)
   const health = await read($, sources)
   const editing = await read($, edit)
   const armedId = await read($, armed)
-  const layout = await read($, view)
   const pending = await read($, draft)
   const summary = await read($, standup)
   const polled = await read($, polledAt)
@@ -2170,140 +2158,12 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   }
   const rowWorking = (row: Row) => isWorking(row, polled)
   const rowNeeds = (row: Row) => !rowWorking(row) && !advised.has(row.id) && needsYou(row)
-  const byId = new Map(list.map(row => [row.id, row]))
-  const isNested = (row: Row) => {
-    const parent = row.parentId ? byId.get(row.parentId) : undefined
-
-    return parent !== undefined && (!rowNeeds(row) || rowNeeds(parent))
-  }
-  const forksOf = new Map<string, Row[]>()
-  for (const row of list) {
-    if (row.parentId && isNested(row)) forksOf.set(row.parentId, [...(forksOf.get(row.parentId) ?? []), row])
-  }
-  const family = (row: Row): Row[] => [row, ...(forksOf.get(row.id) ?? []).flatMap(family)]
-
-  const chip = (key: string, label: string, color: Color, href?: string) => (
-    <Box key={key} borderStyle="round" borderColor={color} paddingX={1}>
-      {href ? (
-        <Link href={href}>
-          <Text color={color} size="caption" weight="medium" underline>{label}</Text>
-        </Link>
-      ) : (
-        <Text color={color} size="caption" weight="medium">{label}</Text>
-      )}
-    </Box>
-  )
-
-  const prChips = (row: Row): RenderChildren => {
-    const pr = prOf.get(row.id)
-    if (!pr) {
-      return row.prNumber === undefined
-        ? null
-        : chip(
-            `${row.id}:pr`,
-            `PR #${row.prNumber} ${(row.prState ?? '').toLowerCase()}`.trim(),
-            PR_COLORS[row.prState ?? ''] ?? 'subtle',
-            row.prRepo && cfg.github?.owner ? `https://github.com/${cfg.github.owner}/${row.prRepo}/pull/${row.prNumber}` : undefined,
-          )
-    }
-    if (pr.state !== 'OPEN') {
-      return chip(`${row.id}:pr`, `${pr.repo} #${pr.number} ${pr.state.toLowerCase()}`, PR_COLORS[pr.state] ?? 'subtle', pr.url)
-    }
-    return [chip(`${row.id}:pr`, `${pr.repo} #${pr.number}`, 'success', pr.url), ...prStatus(row.id, pr)]
-  }
-
-  const prStatus = (key: string, pr: Pr) => {
-    const [ciDefault, ciColor] = CI[pr.ci ?? ''] ?? ['no checks', 'inactive']
-    const ciLabel = pr.ci === 'FAILURE' && pr.failing.length > 0 ? `${checkNames(pr.failing)} failing` : ciDefault
-    const review = REVIEW[pr.review ?? '']
-
-    return [
-      isReady(pr) ? chip(`${key}:ready`, 'ready to merge', 'success') : chip(`${key}:ci`, ciLabel, ciColor),
-      !isReady(pr) && review ? chip(`${key}:review`, review[0], review[1]) : null,
-      pr.openThreads > 0 ? chip(`${key}:threads`, `${pr.openThreads} open threads`, 'warning') : null,
-      pr.mergeable === 'CONFLICTING' ? chip(`${key}:conflicts`, 'conflicts', 'error') : null,
-      pr.isDraft ? chip(`${key}:draft`, 'draft', 'inactive') : null,
-    ]
-  }
-
-  const ticketChip = (row: Row) => {
-    const ticket = ticketFor.get(row.id)
-    const issue = ticket ? issues[ticket] : undefined
-    if (!ticket) return null
-
-    return issue
-      ? chip(`${row.id}:jira`, `${ticket} · ${issue.status}`, JIRA_COLORS[issue.category] ?? 'subtle', ticketUrl(ticket))
-      : issue === undefined || tagged[row.id]
-        ? chip(`${row.id}:jira`, ticket, 'subtle', ticketUrl(ticket))
-        : null
-  }
-
   const unreleasedFor = (row: Row) => {
     const pr = prOf.get(row.id)
 
     return pr?.state === 'MERGED'
       ? queue.find(release => release.repo === pr.repo && release.pending.some(merged => merged.number === pr.number))
       : undefined
-  }
-
-  const card = (row: Row) => {
-    const isBusy = isWorking(row, polled)
-    const advice = advised.get(row.id)
-    const ticket = ticketFor.get(row.id)
-    const issue = ticket ? issues[ticket] : undefined
-    const isNeeded = rowNeeds(row)
-    const forks = forksOf.get(row.id) ?? []
-    const isForksOpen = forkView.includes(row.id)
-    const forksWork = forks.some(fork => family(fork).some(rowWorking))
-    const forksNeed = forks.some(fork => family(fork).some(rowNeeds))
-    const accent: Color = isBusy ? 'success' : isNeeded ? 'suggestion' : advice?.level === 'should' ? 'warning' : 'subtle'
-    const state = isBusy ? 'working' : isNeeded ? 'needs you' : 'idle'
-
-    return (
-      <Box key={row.id} flexDirection="column" gap="xs" borderStyle="round" borderColor={accent} paddingX={1} paddingY="xs">
-        <Box gap="sm" alignItems="center">
-          <Text color={accent}>{isBusy ? '●' : isNeeded ? '◆' : '○'}</Text>
-          <Text weight="semibold" wrap="truncate-end">{row.title}</Text>
-        </Box>
-        <Box gap="xs" flexWrap="wrap" alignItems="center">
-          {chip(`${row.id}:state`, state, accent === 'subtle' ? 'inactive' : accent)}
-          {layout === 'state' && ticketChip(row)}
-          {prChips(row)}
-          {row.isSide && chip(`${row.id}:side`, 'fork', 'subtle')}
-          {row.isPinned && chip(`${row.id}:pinned`, 'pinned', 'claude')}
-          <Text dimColor size="caption">{age(polled, row.lastActivityAt)}</Text>
-        </Box>
-        {layout === 'state' && issue && <Text dimColor size="caption" wrap="truncate-end">{ticket}: {issue.summary}</Text>}
-        {row.parentTitle && <Text dimColor size="caption" wrap="truncate-end">from {row.parentTitle}</Text>}
-        {row.status !== '' && <Text color="subtle" size="footnote" wrap="wrap">{row.status}</Text>}
-        {advice && (
-          <Text color={advice.level === 'should' ? 'warning' : 'subtle'} size="footnote" weight="medium">
-            {advice.level === 'should' ? 'Should close' : 'Can close'}: {advice.reason}
-          </Text>
-        )}
-        {controls(row)}
-        {forks.length > 0 && (
-          <Box flexDirection="column" gap="xs">
-            <Button
-              key={`${row.id}:forks`}
-              dimColor={!forksNeed && !forksWork}
-              onPress={() =>
-                update($, openForks, current => (current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id]))
-              }
-            >
-              <Text color={forksWork ? 'success' : forksNeed ? 'suggestion' : undefined} weight="medium">
-                {`${isForksOpen ? '▾' : '▸'} ${forks.length} fork${forks.length === 1 ? '' : 's'}${forksWork ? ' · working' : forksNeed ? ' · needs you' : ''}`}
-              </Text>
-            </Button>
-            {isForksOpen && (
-              <Box flexDirection="column" gap="xs" marginLeft={2}>
-                {forks.map(fork => card(fork))}
-              </Box>
-            )}
-          </Box>
-        )}
-      </Box>
-    )
   }
 
   const doneButton = (key: string, ticket: string, issue: Jira | null | undefined) =>
