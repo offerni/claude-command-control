@@ -42,6 +42,7 @@ const USAGE_MS = 60_000
 const PR_MS = 120_000
 const RELEASE_MS = 600_000
 const JIRA_MS = 600_000
+const JIRA_RETRY_MS = 60_000
 const WORKING_MS = 600_000
 const HOUR = 3_600_000
 const BULK = 'bulk'
@@ -515,7 +516,7 @@ async function readLastReply($: EngineInterface, reply: string) {
   }
 }
 
-async function fetchIssue($: EngineInterface, key: string): Promise<Jira | null> {
+async function fetchIssue($: EngineInterface, key: string): Promise<Jira | null | undefined> {
   const tickets = cfg.tickets
   if (!tickets) return null
   try {
@@ -532,11 +533,10 @@ async function fetchIssue($: EngineInterface, key: string): Promise<Jira | null>
 
     return { status: issue.fields.status.name, category: issue.fields.status.statusCategory.key, summary: issue.fields.summary }
   } catch (error) {
-    if (!/not found|could not find|does not exist|404/i.test(messageOf(error))) {
-      await update($, sources, current => ({ ...current, jira: messageOf(error) }))
-    }
+    if (/not found|could not find|does not exist|404/i.test(messageOf(error))) return null
+    await update($, sources, current => ({ ...current, jira: messageOf(error) }))
 
-    return null
+    return undefined
   }
 }
 
@@ -548,8 +548,10 @@ async function refreshJira($: EngineInterface, keys: string[], now: number) {
   if (due.length === 0) return
   const stamp = await $.clock.now()
   for (const key of due) jiraFetchedAt.set(key, stamp)
-  const found = await Promise.all(due.map(async (key): Promise<[string, Jira | null]> => [key, await fetchIssue($, key)]))
-  await update($, jira, current => ({ ...current, ...Object.fromEntries(found) }))
+  const found = await Promise.all(due.map(async (key): Promise<[string, Jira | null | undefined]> => [key, await fetchIssue($, key)]))
+  const answered = found.filter((entry): entry is [string, Jira | null] => entry[1] !== undefined)
+  for (const [key, issue] of found) if (issue === undefined) jiraFetchedAt.set(key, stamp - JIRA_MS + JIRA_RETRY_MS)
+  await update($, jira, current => ({ ...current, ...Object.fromEntries(answered) }))
 }
 
 async function refreshUsage($: EngineInterface) {
@@ -3044,7 +3046,14 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
     return { tone: 'inactive', note: work.rows.length === 0 ? 'no session' : 'idle' }
   }
-  const workTitle = (work: Work) => work.issue?.summary ?? work.key
+  const workTitle = (work: Work) =>
+    work.issue?.summary ??
+    [...work.rows]
+      .sort((a, b) => Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt))
+      .map(row => row.title.replace(TITLE_KEY, '').trim())
+      .find(Boolean) ??
+    work.prs.map(prName).find(Boolean) ??
+    work.key
 
   const fold = (
     key: string,
