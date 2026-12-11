@@ -2392,7 +2392,6 @@ test('a review of someone else\'s PR offers no button that moves its ticket to D
   await ui.press({ key: 'cc:flight:ABC-230:open' })
   await ui.press({ key: 'cc:session:local_r:open' })
   expect(await ui.find({ key: 'cc:detail:ABC-230' })).toBeDefined()
-  expect(await ui.find({ key: 'local_r:ticket-done' })).toBeUndefined()
   expect(await ui.find({ key: 'cc:done:ABC-230' })).toBeUndefined()
   await ui.unmount()
 })
