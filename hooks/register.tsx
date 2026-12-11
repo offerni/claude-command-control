@@ -2209,6 +2209,19 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     const issue = ticket ? issues[ticket] : undefined
     const isEditing = editing?.id === `${viewPrefix}${row.id}`
     const unreleased = unreleasedFor(row)
+    const isAsking = stateOf(row) === 'needs'
+    const messageButton = (
+      <Button
+        key={`${row.id}:message`}
+        label={isAsking ? 'Reply' : 'Message'}
+        dimColor={!isAsking}
+        onPress={async () => {
+          await update($, edit, () => ({ id: `${viewPrefix}${row.id}`, kind: 'message' }))
+          await update($, reply, () => '')
+          await suggestReplies($, row, prOf.get(row.id))
+        }}
+      />
+    )
 
     return [
         <Box key={`${row.id}:actions`} gap="xs" flexWrap="wrap">
@@ -2220,6 +2233,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               onPress={() => void openLink($, `${row.id}:open`, row.title, row.link ?? '')}
             />
           )}
+          {isAsking && messageButton}
           {isBusy && (
             <Button
               key={`${row.id}:stop`}
@@ -2252,16 +2266,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               onPress={() => void markComplete($, row, ticket, isReview(row))}
             />
           )}
-          <Button
-            key={`${row.id}:message`}
-            label="Message"
-            dimColor
-            onPress={async () => {
-              await update($, edit, () => ({ id: `${viewPrefix}${row.id}`, kind: 'message' }))
-              await update($, reply, () => '')
-              await suggestReplies($, row, prOf.get(row.id))
-            }}
-          />
+          {!isAsking && messageButton}
           <Button key={`${row.id}:tag`} label="Ticket" dimColor onPress={() => update($, edit, () => ({ id: `${viewPrefix}${row.id}`, kind: 'tag' }))} />
           <Button
             key={`${row.id}:rename`}
@@ -2524,7 +2529,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
                 <Text color="success" underline wrap="truncate-end">{prName(pr)}</Text>
               </Link>
             </Box>
-            <Text color="subtle" size="footnote">{pr.repo}</Text>
+            <Text color="subtle" size="footnote">{`${pr.repo} · ${prCondition(pr)[1]}`}</Text>
           </Box>
         ))}
         {unreleased && field('Release', (
@@ -3119,6 +3124,30 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     )
   }
 
+  const sessionLook = (row: Row) => {
+    const state = stateOf(row)
+    const advice = advised.get(row.id)
+    const tone =
+      state === 'working' ? DUSK.info : state === 'needs' ? DUSK.attn : advice?.level === 'should' ? DUSK.ship : 'inactive'
+    const gist =
+      state === 'close' && advice
+        ? `${advice.level === 'should' ? 'Should close' : 'Can close'}: ${advice.reason}`
+        : row.brief || firstSentence(row.status)
+
+    return { tone, gist }
+  }
+  const sessionBody = (row: Row, isUnderTicket: boolean, showsEditor: boolean) => {
+    const ticket = ticketFor.get(row.id)
+
+    return [
+      facts(row, `cc:session:${row.id}:facts`),
+      ...controls(row, !isUnderTicket).filter((_, index) => index !== 2 || showsEditor),
+      ticket && (
+        <Button key={`cc:session:${row.id}:unrelated`} label="Not related to this ticket" dimColor onPress={() => void markUnrelated($, row, ticket)} />
+      ),
+    ]
+  }
+
   const askDetail = (ask: Ask) => (
     <Box key={`cc:need:${ask.key}:detail`} flexDirection="column" gap="xs" marginLeft={isWide ? 0 : 2}>
       {ask.key === 'releases'
@@ -3143,11 +3172,11 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
               {release.action}
             </Box>
           ))
-        : [
-            ask.row && facts(ask.row, `cc:${ask.key}:facts`),
+        : ask.row
+          ? sessionBody(ask.row, false, true)
+          : [
             ask.extra,
             <Box key={`cc:need:${ask.key}:actions`} gap="xs" flexWrap="wrap" alignItems="center">{ask.action}</Box>,
-            ask.row && replying?.key === ask.key && controls(ask.row)[2],
             ask.href && (
               <Box key={`cc:need:${ask.key}:link`}>
                 <Link href={ask.href}>
@@ -3212,38 +3241,36 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     )
   }
 
-  const sessionRow = (row: Row, isUnderTicket = false) => {
+  const sessionRow = (row: Row, isUnderTicket = false, fromWork?: string) => {
     const openKey = `${viewPrefix}cc:session:${row.id}`
-    const isShown = opened.includes(openKey)
-    const state = stateOf(row)
-    const advice = advised.get(row.id)
-    const ticket = ticketFor.get(row.id)
-    const tone =
-      state === 'working' ? DUSK.info : state === 'needs' ? DUSK.attn : advice?.level === 'should' ? DUSK.ship : 'inactive'
-    const gist =
-      state === 'close' && advice
-        ? `${advice.level === 'should' ? 'Should close' : 'Can close'}: ${advice.reason}`
-        : row.brief || firstSentence(row.status)
+    const focusKey = fromWork ? `session:${row.id}|${fromWork}` : `session:${row.id}`
+    const isShown = isWide ? picked === focusKey : opened.includes(openKey)
+    const { tone, gist } = sessionLook(row)
 
     return (
       <Box key={`cc:session:${row.id}`} flexDirection="column" gap="xs">
         <Box gap="sm" alignItems="flex-start">
           {dot(tone)}
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-            <Button key={`cc:session:${row.id}:open`} plain onPress={() => update($, expanded, current => toggleIn(current, openKey))}>
+            <Button
+              key={`cc:session:${row.id}:open`}
+              plain
+              onPress={() => (isWide ? setFocus(isShown ? null : focusKey) : update($, expanded, current => toggleIn(current, openKey)))}
+            >
               {opener(isShown, fitCells(row.title, (isWide ? rightCells : columns) - 16))}
             </Button>
             {gist !== '' && subLine(gist)}
           </Box>
+          {fromWork && (
+            <Button key={`cc:session:${row.id}:not-related`} plain onPress={() => void markUnrelated($, row, fromWork)}>
+              <Text dimColor size="caption">{pendingActions[`${row.id}:unrelated`] ? 'Taking off...' : 'Not related'}</Text>
+            </Button>
+          )}
           <Text dimColor size="caption">{shortAge(age(polled, row.lastActivityAt))}</Text>
         </Box>
-        {isShown && (
+        {isShown && !isWide && (
           <Box key={`cc:session:${row.id}:more`} flexDirection="column" gap="xs" marginLeft={2}>
-            {facts(row, `cc:session:${row.id}:facts`)}
-            {controls(row, !isUnderTicket).filter((_, index) => index !== 2 || replying?.row?.id !== row.id)}
-            {ticket && (
-              <Button key={`cc:session:${row.id}:unrelated`} label="Not related to this ticket" dimColor onPress={() => void markUnrelated($, row, ticket)} />
-            )}
+            {sessionBody(row, isUnderTicket, replying?.row?.id !== row.id)}
           </Box>
         )}
       </Box>
@@ -3258,7 +3285,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
     return (
       <Box key={`cc:detail:${work.key}`} flexDirection="column" gap="sm" marginLeft={isWide ? 0 : 2}>
-        {work.rows.length === 0 ? <Text dimColor size="footnote">No session yet.</Text> : work.rows.map(row => sessionRow(row, true))}
+        {work.rows.length === 0 ? <Text dimColor size="footnote">No session yet.</Text> : work.rows.map(row => sessionRow(row, true, work.key))}
         {work.prs.map(pr => prLine(work.key, pr))}
         {unreleased.map(release => (
           <Button
@@ -3383,27 +3410,42 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
   const pickedAsk = [...needItems, ...staleAsks].find(ask => ask.key === picked)
   const pickedWork = pickedAsk ? undefined : works.find(work => work.key === picked)
-  const pickedLook = pickedAsk ? askLook(pickedAsk) : undefined
+  const [focusedId, backKey] = picked?.startsWith('session:') ? picked.slice('session:'.length).split('|') : []
+  const pickedSession = pickedAsk?.row ?? (focusedId ? list.find(row => row.id === focusedId) : undefined)
+  const backWork = backKey ? works.find(work => work.key === backKey) : undefined
+  const pickedLook = pickedAsk && !pickedSession ? askLook(pickedAsk) : undefined
+  const sessionTop = pickedSession && sessionLook(pickedSession)
   const closePanel = async () => {
     await setFocus(null)
     if (replying) await update($, edit, () => null)
   }
-  const panel = (pickedAsk || pickedWork) && (
+  const panel = (pickedAsk || pickedWork || pickedSession) && (
     <Box key="cc:panel" flexDirection="column" gap="sm" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1}>
       <Box key="cc:panel:top" gap="sm" alignItems="center">
-        {dot(pickedLook?.tone ?? (pickedWork ? workLook(pickedWork).tone : 'inactive'))}
+        {backWork && (
+          <Button key="cc:panel:back" plain dimColor onPress={() => void setFocus(backWork.key)}>
+            <Text color="subtle" size="footnote">{`‹ ${backWork.key}`}</Text>
+          </Button>
+        )}
+        {dot(sessionTop?.tone ?? pickedLook?.tone ?? (pickedWork ? workLook(pickedWork).tone : 'inactive'))}
         <Box flexGrow={1} flexShrink={1} minWidth={0}>
           <Text color="subtle" size="footnote" wrap="truncate-end">
-            {pickedLook ? pickedLook.sub : [pickedWork?.key, pickedWork?.issue?.status].filter(Boolean).join(' · ')}
+            {sessionTop && pickedSession
+              ? [sessionTop.gist, shortAge(age(polled, pickedSession.lastActivityAt))].filter(Boolean).join(' · ')
+              : pickedLook
+                ? pickedLook.sub
+                : [pickedWork?.key, pickedWork?.issue?.status].filter(Boolean).join(' · ')}
           </Text>
         </Box>
         {pickedWork && stageDots(pickedWork.key, pickedWork.stage)}
         <Button key="cc:panel:close" label="✕" plain dimColor onPress={() => void closePanel()} />
       </Box>
       <Box key="cc:panel:title">
-        <Text size="heading" weight="semibold" wrap="wrap">{pickedLook ? pickedLook.title : pickedWork ? workTitle(pickedWork) : ''}</Text>
+        <Text size="heading" weight="semibold" wrap="wrap">
+          {pickedSession ? pickedSession.title.replace(TITLE_KEY, '') : pickedLook ? pickedLook.title : pickedWork ? workTitle(pickedWork) : ''}
+        </Text>
       </Box>
-      {pickedAsk ? askDetail(pickedAsk) : pickedWork && workDetail(pickedWork)}
+      {pickedSession ? sessionBody(pickedSession, false, true) : pickedAsk ? askDetail(pickedAsk) : pickedWork && workDetail(pickedWork)}
     </Box>
   )
 
