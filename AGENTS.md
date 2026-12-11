@@ -7,7 +7,7 @@ Command Control is a Claude Code plugin: one hooks module that draws a pane in t
 - `hooks/register.tsx`: the plugin.
 - `hooks/register.test.tsx`: its tests, one file mirroring the module.
 - `types/index.d.ts`: the plugin's state and settings contract.
-- `skills/cc-setup/`: the setup skill and the starter skill templates it writes.
+- `skills/cc-setup/`: the setup skill.
 - `docs/`: README screenshots.
 - `.claude-plugin/`: the plugin manifest and the marketplace file.
 - `.claude/skills/review-pr/`: the review skill for this repository; it is not installed with the plugin.
