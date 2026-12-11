@@ -34,6 +34,16 @@ const STAGES = ['Build', 'PR', 'Review', 'Merge', 'Release', 'Done']
 const STANDUP = /stand-?up|daily|scrum/i
 const DUSK = { attn: '#dfa98f', fail: '#d495a8', accent: '#a99bdc', ok: '#94c2a6', ship: '#d6c07e', info: '#94b4d8', tint: '#a99bdc0f' }
 const DUSK_OF: Partial<Record<Color, string>> = { error: DUSK.fail, warning: DUSK.attn, success: DUSK.ok, merged: DUSK.ship, suggestion: DUSK.attn }
+const LEGEND: [string, string][] = [
+  [DUSK.attn, 'needs you'],
+  [DUSK.fail, 'failing or conflicts'],
+  [DUSK.info, 'working'],
+  [DUSK.accent, 'your review asked'],
+  [DUSK.ok, 'ready to merge or close'],
+  [DUSK.ship, 'merged, release or clean up'],
+  ['inactive', 'idle or waiting on others'],
+]
+const LEGEND_MAIN = 3
 const TITLE_KEY = /^[A-Z][A-Z0-9]+-\d+:?\s*/
 const SESSIONS = 'ccd_session_mgmt'
 const GH = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
@@ -3021,6 +3031,12 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   const replying = sessionAsks.find(ask => ask.row && editing?.kind === 'message' && editing.id === `${viewPrefix}${ask.row.id}`)
   const picked = replying?.key ?? focused
 
+  const shownTones = new Set<string>()
+  const dot = (tone: string) => {
+    shownTones.add(tone)
+
+    return <Text color={tone}>●</Text>
+  }
   const askLook = (ask: Ask): { tone: string; title: string; sub: string; when?: string | undefined } => {
     if (ask.row) return { tone: DUSK.attn, title: ask.row.title.replace(TITLE_KEY, ''), sub: ask.status, when: ask.age }
     if (ask.key === 'releases' || !ask.pr) return { tone: DUSK.ship, title: ask.title, sub: ask.status }
@@ -3096,8 +3112,8 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
     return (
       <Box key={`cc:stage:${key}`} alignItems="center" flexShrink={0}>
-        <Text color={DUSK.accent} size="caption">{'●'.repeat(filled)}</Text>
-        {filled < shownLanes.length && <Text color="inactive" size="caption">{'●'.repeat(shownLanes.length - filled)}</Text>}
+        <Text color={DUSK.accent} size="caption">{'▰'.repeat(filled)}</Text>
+        {filled < shownLanes.length && <Text color="inactive" size="caption">{'▱'.repeat(shownLanes.length - filled)}</Text>}
         <Text color="subtle" size="caption">{` ${name}`}</Text>
       </Box>
     )
@@ -3152,7 +3168,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     return (
       <Box key={rowKey} flexDirection="column" gap="xs">
         <Box gap="sm" alignItems="flex-start">
-          <Text color={tone}>●</Text>
+          {dot(tone)}
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
             <Button
               key={`${rowKey}:open`}
@@ -3183,7 +3199,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
 
     return (
       <Box key={`cc:pr:${workKey}:${pr.repo}#${pr.number}`} gap="sm" alignItems="center">
-        <Text color={DUSK_OF[color] ?? 'inactive'}>●</Text>
+        {dot(DUSK_OF[color] ?? 'inactive')}
         <Box flexShrink={1} minWidth={0}>
           <Link href={pr.url}>
             <Text underline wrap="truncate-end">{`${prName(pr)} ↗`}</Text>
@@ -3212,7 +3228,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     return (
       <Box key={`cc:session:${row.id}`} flexDirection="column" gap="xs">
         <Box gap="sm" alignItems="flex-start">
-          <Text color={tone}>●</Text>
+          {dot(tone)}
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
             <Button key={`cc:session:${row.id}:open`} plain onPress={() => update($, expanded, current => toggleIn(current, openKey))}>
               {opener(isShown, fitCells(row.title, (isWide ? rightCells : columns) - 16))}
@@ -3280,7 +3296,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     return (
       <Box key={rowKey} flexDirection="column" gap="xs">
         <Box gap="sm" alignItems="flex-start">
-          <Text color={tone}>●</Text>
+          {dot(tone)}
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
             <Button
               key={`${rowKey}:open`}
@@ -3327,7 +3343,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         paddingX={1}
       >
         <Box gap="sm" alignItems="center">
-          <Text color={workLook(work).tone}>●</Text>
+          {dot(workLook(work).tone)}
           <Text color="subtle" size="footnote">{work.key}</Text>
           <Box flexGrow={1} />
           {lastActivityMs > 0 && <Text dimColor size="caption">{shortAge(age(polled, new Date(lastActivityMs).toISOString()))}</Text>}
@@ -3375,7 +3391,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
   const panel = (pickedAsk || pickedWork) && (
     <Box key="cc:panel" flexDirection="column" gap="sm" borderStyle="round" borderColor="subtle" borderDimColor paddingX={1}>
       <Box key="cc:panel:top" gap="sm" alignItems="center">
-        <Text color={pickedLook?.tone ?? (pickedWork ? workLook(pickedWork).tone : 'inactive')}>●</Text>
+        {dot(pickedLook?.tone ?? (pickedWork ? workLook(pickedWork).tone : 'inactive'))}
         <Box flexGrow={1} flexShrink={1} minWidth={0}>
           <Text color="subtle" size="footnote" wrap="truncate-end">
             {pickedLook ? pickedLook.sub : [pickedWork?.key, pickedWork?.issue?.status].filter(Boolean).join(' · ')}
@@ -3391,9 +3407,9 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     </Box>
   )
 
-  const pill = (key: string, tone: string, count: number, label: string) => (
+  const pill = (key: string, tone: string | undefined, count: number, label: string) => (
     <Box key={key} gap="xs" alignItems="center" flexShrink={0}>
-      <Text color={tone}>●</Text>
+      {tone && dot(tone)}
       <Text weight="semibold">{String(count)}</Text>
       <Text color="subtle">{label}</Text>
     </Box>
@@ -3410,7 +3426,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
         <Box key="cc:pills" gap={isWide ? 'md' : 'sm'} alignItems="center" flexShrink={0}>
           {needItems.length > 0 && pill('cc:pill:needs', DUSK.attn, needItems.length, 'need you')}
           {workingRows.length > 0 && pill('cc:pill:working', DUSK.info, workingRows.length, 'working')}
-          {works.length > 0 && pill('cc:pill:flight', DUSK.accent, works.length, 'in flight')}
+          {works.length > 0 && pill('cc:pill:flight', undefined, works.length, 'in flight')}
           {needItems.length + workingRows.length + works.length === 0 && <Text color="subtle">All clear</Text>}
         </Box>
       )}
@@ -3506,9 +3522,29 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     closeRows.length > 0 && fold('cc:sec:close', 'Clean up', closeRows.length, false, () => closeRows.map(row => sessionRow(row)), bulkButton(closeRows)),
   ]
 
+  const legendKey = `${viewPrefix}cc:legend`
+  const isLegendOpen = opened.includes(legendKey)
+  const legendItems = LEGEND.filter(([tone]) => shownTones.has(tone))
+  const legend = legendItems.length > 0 && (
+    <Box key="cc:legend" gap="md" alignItems="center" flexWrap="wrap">
+      {(isLegendOpen ? legendItems : legendItems.slice(0, LEGEND_MAIN)).map(([tone, label]) => (
+        <Box key={`cc:legend:${label}`} gap="xs" alignItems="center" flexShrink={0}>
+          <Text color={tone} size="caption">●</Text>
+          <Text color="subtle" size="caption">{label}</Text>
+        </Box>
+      ))}
+      {legendItems.length > LEGEND_MAIN && (
+        <Button key="cc:legend:more" plain dimColor onPress={() => update($, expanded, current => toggleIn(current, legendKey))}>
+          <Text color="subtle" size="caption">{isLegendOpen ? 'less' : `+${legendItems.length - LEGEND_MAIN} more`}</Text>
+        </Button>
+      )}
+    </Box>
+  )
+
   return (
     <Box flexDirection="column" gap="md" backgroundColor={isDesktop ? DUSK.tint : undefined} padding={isDesktop ? 1 : 0}>
       {calmHeader}
+      {legend}
       {menu}
       {isSearchOut && searchInput}
       {draftBox}

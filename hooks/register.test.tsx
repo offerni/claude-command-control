@@ -1438,6 +1438,31 @@ test('with ownerOnly, a session still matches its own pull request in another ow
   await ui.unmount()
 })
 
+test('the legend names only the dot colours on screen, the three that matter most first and the rest behind +N more', async ($, on) => {
+  const w = engine(on)
+  await $.command.run({ ...CC, args: 'demo' })
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect(await keysStarting(ui, 'cc:legend:')).toEqual(['cc:legend:needs you', 'cc:legend:failing or conflicts', 'cc:legend:working'])
+  expect((await ui.find({ key: 'cc:legend:more' }))?.text).toBe('+4 more')
+  await ui.press({ key: 'cc:legend:more' })
+  expect(await keysStarting(ui, 'cc:legend:')).toEqual([
+    'cc:legend:needs you',
+    'cc:legend:failing or conflicts',
+    'cc:legend:working',
+    'cc:legend:your review asked',
+    'cc:legend:ready to merge or close',
+    'cc:legend:merged, release or clean up',
+    'cc:legend:idle or waiting on others',
+  ])
+  expect((await ui.find({ key: 'cc:legend:more' }))?.text).toBe('less')
+  await ui.press({ key: 'cc:sec:needs:fold' })
+  expect(await keysStarting(ui, 'cc:legend:')).toEqual(['cc:legend:needs you', 'cc:legend:working', 'cc:legend:idle or waiting on others'])
+  expect(await ui.find({ key: 'cc:legend:more' })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('Your pull requests opens to every open pull request you wrote, one with no ticket or session included, and with ownerOnly leaves out other owners\'', async ($, on) => {
   const w = githubWorld({ ownerOnly: true })
   const extra = PRS.data.viewer.open.nodes.slice(0, 1).flatMap(node => [
@@ -1544,7 +1569,7 @@ test('with no release repositories set, cc shows no release lane, row or stage',
   expect(await texts(ui, /^(Build|Review|Merge|Release|Done) · \d+$/)).toEqual(['Review · 1'])
   expect(await ui.find({ key: 'cc:need:releases' })).toBeUndefined()
   await ui.press({ key: 'cc:card:ABC-210:open' })
-  expect((await ui.find({ key: 'cc:stage:ABC-210' }))?.text).toBe('●●● Review')
+  expect((await ui.find({ key: 'cc:stage:ABC-210' }))?.text).toBe('▰▰▱ Review')
   await ui.unmount()
 })
 
@@ -2194,7 +2219,7 @@ test('/cc lists everything that needs you in one list, worst first, with release
   ])
   expect((await ui.find({ key: 'cc:need:releases:open' }))?.text).toBe('▸ 2 services ready to release')
   expect(await keysStarting(ui, 'cc:flight:')).toEqual(['cc:flight:ABC-142', 'cc:flight:ABC-131', 'cc:flight:ABC-139', 'cc:flight:ABC-120'])
-  expect((await ui.find({ key: 'cc:stage:ABC-131' }))?.text).toBe('●●●● Merge')
+  expect((await ui.find({ key: 'cc:stage:ABC-131' }))?.text).toBe('▰▰▰▱ Merge')
   await ui.unmount()
 })
 
