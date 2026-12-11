@@ -704,6 +704,7 @@ test('the release queue lists PRs merged since the last release and starts a rel
   await ui.press({ key: 'cc:need:releases:open' })
   expect((await texts(ui, /since v2/)).map(text => text?.trim())).toEqual(['1 since v2.1.0'])
   expect((await ui.find({ type: 'Text', text: /Thumbnail fix/ }))?.text).toBe('Thumbnail fix')
+  expect((await ui.findAll({ type: 'Link' })).map(link => link.props.href)).toContain('https://github.com/acme/website/pull/90')
   await ui.press({ key: 'now:release:website:go' })
 
   expect(w.started).toEqual([{ title: 'Release website', prompt: '/release website' }])
@@ -2371,5 +2372,27 @@ test('/cc moves a pull request nobody touched in 30 days out of Needs you into i
 
   await ui.press({ key: 'cc:sec:stale:fold' })
   expect(await ui.find({ key: 'cc:need:now:billing#350' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a review of someone else\'s PR offers no button that moves its ticket to Done', async ($, on) => {
+  const w = world()
+  w.sessions.push({
+    sessionId: 'local_r',
+    title: 'Review billing PR #263 ABC-230 receipt rounding fix',
+    isRunning: false,
+    lastActivityAt: '2026-11-10T23:30:00Z',
+    prNumber: 263,
+    prState: 'OPEN',
+  })
+  engine(on, w)
+  await $.command.run(CC)
+  const ui = await $.ui.mount(CC_SIDE)
+
+  await ui.press({ key: 'cc:flight:ABC-230:open' })
+  await ui.press({ key: 'cc:session:local_r:open' })
+  expect(await ui.find({ key: 'cc:detail:ABC-230' })).toBeDefined()
+  expect(await ui.find({ key: 'local_r:ticket-done' })).toBeUndefined()
+  expect(await ui.find({ key: 'cc:done:ABC-230' })).toBeUndefined()
   await ui.unmount()
 })
