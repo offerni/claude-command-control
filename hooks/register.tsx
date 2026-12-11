@@ -3478,6 +3478,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
     !isWide && fold('cc:sec:flight', 'In flight', works.length, true, () =>
       works.length === 0 ? <Text dimColor size="footnote">No ticket in flight.</Text> : works.map(flightRow),
     ),
+    openPrs.length > 0 && fold('cc:sec:mine', 'Your pull requests', openPrs.length, false, () => openPrs.map(pr => prLine('mine', pr))),
     ideaRows.length > 0 &&
       fold(
         'cc:sec:titles',

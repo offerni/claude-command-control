@@ -1438,6 +1438,23 @@ test('with ownerOnly, a session still matches its own pull request in another ow
   await ui.unmount()
 })
 
+test('Your pull requests opens to every open pull request you wrote, one with no ticket or session included, and with ownerOnly leaves out other owners\'', async ($, on) => {
+  const w = githubWorld({ ownerOnly: true })
+  const extra = PRS.data.viewer.open.nodes.slice(0, 1).flatMap(node => [
+    { ...node, number: 351, title: 'Tidy the build cache', url: 'https://github.com/acme/billing/pull/351', headRefName: 'chore/build-cache' },
+    elsewherePr(node, 12, { title: 'Gadget polish', headRefName: 'features/gadget-polish' }),
+  ])
+  w.prs = { data: { viewer: { ...PRS.data.viewer, open: { nodes: [...PRS.data.viewer.open.nodes, ...extra] } } } }
+  engine(on, w)
+  await $.command.run(CC)
+  const ui = await $.ui.mount({ ...PANE3, surface: 'desktop' })
+
+  expect(await keysStarting(ui, 'cc:pr:mine:')).toEqual([])
+  await ui.press({ key: 'cc:sec:mine:fold' })
+  expect(await keysStarting(ui, 'cc:pr:mine:')).toEqual(['cc:pr:mine:billing#350', 'cc:pr:mine:billing#351'])
+  await ui.unmount()
+})
+
 test('with ownerOnly, cc draws a snapshot from an older session whose pull requests carry no owner', async ($, on) => {
   const w = githubWorld({ ownerOnly: true, owner: 'acme' })
   w.stored.fetcher = { id: 'local_other', at: Date.parse('2026-11-10T23:44:50Z') }
