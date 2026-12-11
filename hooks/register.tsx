@@ -3244,9 +3244,16 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
                   <Text>{release.title}</Text>
                   <Text color="subtle" size="footnote">{`  ${release.status}`}</Text>
                 </Box>
-                <Text color="subtle" size="footnote" wrap="truncate-end">
-                  {(queue.find(item => `now:release:${item.repo}` === release.key)?.pending ?? []).map(merged => merged.title.replace(TITLE_KEY, '')).join(' · ')}
-                </Text>
+                <Box gap="sm" flexWrap="wrap">
+                  {(queue.find(item => `now:release:${item.repo}` === release.key)?.pending ?? []).map(merged => (
+                    <Box key={`cc:release:${release.key}:${merged.number}`}>
+                      {maybeLink(
+                        cfg.github?.owner ? `https://github.com/${cfg.github.owner}/${release.title}/pull/${merged.number}` : undefined,
+                        <Text color="subtle" size="footnote" underline={cfg.github?.owner !== undefined}>{merged.title.replace(TITLE_KEY, '')}</Text>,
+                      )}
+                    </Box>
+                  ))}
+                </Box>
               </Box>
               {release.action}
             </Box>
@@ -3376,7 +3383,7 @@ async function drawBoard($: EngineInterface, e: RenderInput<'Pane'>) {
           />
         ))}
         <Box gap="xs" flexWrap="wrap" alignItems="center">
-          {doneButton(`cc:done:${work.key}`, work.key, work.issue)}
+          {(work.rows.length === 0 || work.rows.some(row => !isReview(row))) && doneButton(`cc:done:${work.key}`, work.key, work.issue)}
           <Button
             key={`cc:start:${work.key}`}
             label="New session"
