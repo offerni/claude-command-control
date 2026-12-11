@@ -140,6 +140,7 @@ type World = {
   retitles: Record<string, string>
   retitlePrompts: string[]
   unanswered: string[]
+  isTicketServerDown: boolean
   renamed: [string, string][]
   waiting: string[]
   briefs: Record<string, string>
@@ -253,6 +254,7 @@ function world(): World {
     retitles: {},
     retitlePrompts: [],
     unanswered: [],
+    isTicketServerDown: false,
     renamed: [],
     waiting: [],
     briefs: {},
@@ -338,6 +340,7 @@ function engine(on: On, w: World = world()) {
       'docs_search': w.docs,
     }
     if (e.server === CALENDAR) return { value: { content: [{ type: 'text', text: JSON.stringify(w.calendar) }], isError: false } }
+    if (w.isTicketServerDown && e.tool === 'getJiraIssue') return { value: { content: [{ type: 'text', text: 'Error: net::ERR_NETWORK_CHANGED' }], isError: true } }
     if (['archive_session', 'stop_session', 'set_pinned', 'start_session', 'set_session_title'].includes(e.tool)) {
       if (w.refusesPlugin) {
         const text = `PreToolUse:mcp__ccd_session_mgmt__${e.tool} hook error: Not run: in auto mode Claude Desktop doesn't run this tool when a plugin's own code calls it. Have Claude make the call.`
@@ -2393,5 +2396,38 @@ test('a review of someone else\'s PR offers no button that moves its ticket to D
   await ui.press({ key: 'cc:session:local_r:open' })
   expect(await ui.find({ key: 'cc:detail:ABC-230' })).toBeDefined()
   expect(await ui.find({ key: 'cc:done:ABC-230' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a ticket keeps its summary when a fetch fails on the network, and is asked again within a minute', async ($, on) => {
+  const w = world()
+  engine(on, w)
+  await $.command.run(CC)
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+  const asked = () => w.mcpCalls.filter(call => call.endsWith(':getJiraIssue')).length
+
+  expect((await ui.find({ key: 'cc:flight:ABC-210:open' }))?.text).toBe('▸ Summary of ABC-210')
+
+  w.isTicketServerDown = true
+  await w.clock?.advance(600_000)
+  expect((await ui.find({ key: 'cc:flight:ABC-210:open' }))?.text).toBe('▸ Summary of ABC-210')
+
+  w.isTicketServerDown = false
+  const before = asked()
+  await w.clock?.advance(60_000)
+  expect(asked()).toBeGreaterThan(before)
+  await ui.unmount()
+})
+
+test('a ticket whose summary never arrived shows its session\'s title, not its key', async ($, on) => {
+  const w = world()
+  w.isTicketServerDown = true
+  engine(on, w)
+  await $.command.run(CC)
+  await w.clock?.settle()
+  const ui = await $.ui.mount(CC_SIDE)
+
+  expect((await ui.find({ key: 'cc:flight:ABC-210:open' }))?.text).toBe('▸ Invoice export endpoint')
   await ui.unmount()
 })
